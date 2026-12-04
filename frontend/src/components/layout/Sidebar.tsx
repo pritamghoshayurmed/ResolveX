@@ -2,14 +2,15 @@ import { Link, NavLink, useNavigate } from "react-router-dom"
 import {
   ArrowUpRight,
   BookOpen,
+  Bot,
   LayoutDashboard,
   LogOut,
   MessagesSquare,
+  Mic,
   MoreHorizontal,
   PanelLeftClose,
   Phone,
   Plug,
-  Puzzle,
   Ticket,
   type LucideIcon,
 } from "lucide-react"
@@ -48,7 +49,8 @@ export const navGroups: NavGroup[] = [
   {
     label: "Agent Builder",
     items: [
-      { label: "AI Agents", to: "/ai-agents", icon: Puzzle },
+      { label: "Voice Agent", to: "/voice-agent", icon: Mic },
+      { label: "Chat Agent", to: "/chat-agent", icon: Bot },
     ],
   },
   {
@@ -179,7 +181,7 @@ export function Sidebar({
               <div className="h-full w-[64%] rounded-full bg-[#2563eb]" />
             </div>
             <Link
-              to="/ai-agents"
+              to="/chat-agent"
               onClick={onNavigate}
               className="mt-2.5 inline-flex items-center gap-1 text-[12px] font-medium text-[#0f172a] transition-colors hover:text-[#2563eb]"
             >

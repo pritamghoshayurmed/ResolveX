@@ -9,7 +9,8 @@ import { Conversations } from "@/pages/Conversations"
 import { Calls } from "@/pages/Calls"
 import { Tickets } from "@/pages/Tickets"
 import { KnowledgeBase } from "@/pages/KnowledgeBase"
-import { AIAgents } from "@/pages/AIAgents"
+import { VoiceAgent } from "@/pages/VoiceAgent"
+import { ChatAgent } from "@/pages/ChatAgent"
 import { Integrations } from "@/pages/Integrations"
 import { Team } from "@/pages/Team"
 import { Settings } from "@/pages/Settings"
@@ -47,7 +48,9 @@ export default function App() {
         <Route path="/calls" element={<Calls />} />
         <Route path="/tickets" element={<Tickets />} />
         <Route path="/knowledge-base" element={<KnowledgeBase />} />
-        <Route path="/ai-agents" element={<AIAgents />} />
+        <Route path="/voice-agent" element={<VoiceAgent />} />
+        <Route path="/chat-agent" element={<ChatAgent />} />
+        <Route path="/ai-agents" element={<Navigate to="/chat-agent" replace />} />
         <Route path="/integrations" element={<Integrations />} />
         <Route path="/team" element={<Team />} />
         <Route path="/invite/:token" element={<AcceptInvite />} />
