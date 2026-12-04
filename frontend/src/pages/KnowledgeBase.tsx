@@ -1,43 +1,25 @@
-import { useMemo, useState } from "react"
-import type { FormEvent } from "react"
+import { useMemo, useState, type FormEvent } from "react"
 import {
-  ArrowUp,
-  ChevronDown,
-  ChevronRight,
-  Database,
+  CheckCircle2,
   FileText,
   Globe,
   HelpCircle,
   Link2,
-  ListFilter,
-  MoreVertical,
+  MoreHorizontal,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
-  Upload,
+  X,
 } from "lucide-react"
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-} from "recharts"
 import { motion } from "framer-motion"
-import { Panel } from "@/components/ui/panel"
-import { SelectMenu } from "@/components/ui/select-menu"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown"
-import { addKnowledgeActions, connectedSources, kbKpis, kbStatus, type KbItem } from "@/data/kbDetail"
 import { useSupportData } from "@/hooks/use-support-data"
 import { errorMessage } from "@/lib/api"
 import {
@@ -48,144 +30,128 @@ import {
   listKnowledgeBases,
   searchKnowledge,
 } from "@/lib/support-api"
-import type { KnowledgeBase as SupportKnowledgeBase, KnowledgeDocument, KnowledgeSearchHit } from "@/lib/support-types"
+import type {
+  KnowledgeBase as SupportKnowledgeBase,
+  KnowledgeDocument,
+  KnowledgeSearchHit,
+} from "@/lib/support-types"
 import { cn } from "@/lib/utils"
 
-/* ---------------------------------- helpers ---------------------------------- */
+/* ---------------------------------- types ---------------------------------- */
 
-const typeTones: Record<KbItem["type"], string> = {
-  Document: "bg-[#eff6ff] text-[#2563eb]",
-  FAQ: "bg-[#faf5ff] text-[#7c3aed]",
-  "Web Page": "bg-[#fff7ed] text-[#c2410c]",
-  Database: "bg-[#ecfdf5] text-[#059669]",
-  API: "bg-[#faf5ff] text-[#7c3aed]",
+type DocTypeFilter = "all" | "text" | "faq" | "url"
+type AddSourceType = "text" | "faq" | "url"
+
+interface KbRowItem {
+  id: string
+  kbId: string
+  kbName: string
+  title: string
+  typeLabel: "Document" | "FAQ" | "Web Page"
+  sourceType: KnowledgeDocument["source_type"]
+  sourceUri: string | null
+  status: "Indexed" | "Processing" | "Failed"
+  chunks: number
+  sizeKb: number
+  updatedAt: string
+  error: string | null
 }
 
-const statusTones: Record<KbItem["status"], string> = {
-  Indexed: "bg-[#ecfdf5] text-[#059669]",
-  Processing: "bg-[#fff7ed] text-[#c2410c]",
-  Synced: "bg-[#eff6ff] text-[#2563eb]",
-  Failed: "bg-[#fef2f2] text-[#dc2626]",
+/* --------------------------------- helpers --------------------------------- */
+
+const typeMeta: Record<
+  KbRowItem["typeLabel"],
+  { pill: string; iconBg: string; Icon: typeof FileText }
+> = {
+  Document: {
+    pill: "bg-[#eff6ff] text-[#1d4ed8]",
+    iconBg: "bg-[#eff6ff] text-[#2563eb]",
+    Icon: FileText,
+  },
+  FAQ: {
+    pill: "bg-[#faf5ff] text-[#7c3aed]",
+    iconBg: "bg-[#faf5ff] text-[#7c3aed]",
+    Icon: HelpCircle,
+  },
+  "Web Page": {
+    pill: "bg-[#fff7ed] text-[#c2410c]",
+    iconBg: "bg-[#fff7ed] text-[#ea580c]",
+    Icon: Globe,
+  },
 }
 
-function KbIcon({ kind, className }: { kind: KbItem["icon"]; className?: string }) {
-  switch (kind) {
-    case "pdf":
-      return (
-        <span
-          className={cn(
-            "flex items-center justify-center rounded-[9px] bg-[#fef2f2] text-[8.5px] font-bold text-[#dc2626]",
-            className ?? "size-9",
-          )}
-        >
-          PDF
-        </span>
-      )
-    case "file-blue":
-      return (
-        <span className={cn("flex items-center justify-center rounded-[9px] bg-[#eff6ff] text-[#2563eb]", className ?? "size-9")}>
-          <FileText className="size-4" />
-        </span>
-      )
-    case "file-orange":
-      return (
-        <span className={cn("flex items-center justify-center rounded-[9px] bg-[#fff7ed] text-[#ea580c]", className ?? "size-9")}>
-          <HelpCircle className="size-4" />
-        </span>
-      )
-    case "link-purple":
-      return (
-        <span className={cn("flex items-center justify-center rounded-[9px] bg-[#f3e8ff] text-[#7c3aed]", className ?? "size-9")}>
-          <Link2 className="size-4" />
-        </span>
-      )
-    case "notion":
-      return (
-        <span
-          className={cn(
-            "flex items-center justify-center rounded-[9px] bg-[#dcfce7] text-[14px] font-bold text-[#16a34a]",
-            className ?? "size-9",
-          )}
-        >
-          N
-        </span>
-      )
-    case "db-green":
-      return (
-        <span className={cn("flex items-center justify-center rounded-[9px] bg-[#dcfce7] text-[#16a34a]", className ?? "size-9")}>
-          <Database className="size-4" />
-        </span>
-      )
-    case "globe-blue":
-      return (
-        <span className={cn("flex items-center justify-center rounded-[9px] bg-[#dbeafe] text-[#2563eb]", className ?? "size-9")}>
-          <Globe className="size-4" />
-        </span>
-      )
-  }
-}
-
-function motionDelay(index: number) {
-  return { duration: 0.45, delay: index * 0.06, ease: [0.21, 0.5, 0.4, 1] as const }
+const statusMeta: Record<KbRowItem["status"], { dot: string; pill: string }> = {
+  Indexed: { dot: "bg-[#10b981]", pill: "bg-[#ecfdf5] text-[#047857]" },
+  Processing: { dot: "bg-[#f59e0b]", pill: "bg-[#fffbeb] text-[#b45309]" },
+  Failed: { dot: "bg-[#ef4444]", pill: "bg-[#fef2f2] text-[#b91c1c]" },
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(
-    new Date(value),
-  )
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(value))
 }
 
-function documentType(document: KnowledgeDocument): KbItem["type"] {
-  if (document.source_type === "faq") return "FAQ"
-  if (document.source_type === "url") return "Web Page"
-  return "Document"
-}
+function toRowItem(doc: KnowledgeDocument, kb: SupportKnowledgeBase): KbRowItem {
+  const typeLabel: KbRowItem["typeLabel"] =
+    doc.source_type === "faq"
+      ? "FAQ"
+      : doc.source_type === "url"
+        ? "Web Page"
+        : "Document"
 
-function documentIcon(document: KnowledgeDocument): KbItem["icon"] {
-  if (document.source_type === "faq") return "file-orange"
-  if (document.source_type === "url") return "link-purple"
-  return "file-blue"
-}
+  const status: KbRowItem["status"] =
+    doc.status === "failed"
+      ? "Failed"
+      : doc.status === "indexed"
+        ? "Indexed"
+        : "Processing"
 
-function documentStatus(document: KnowledgeDocument): KbItem["status"] {
-  if (document.status === "failed") return "Failed"
-  if (document.status === "indexed") return "Indexed"
-  return "Processing"
-}
-
-function toKbItem(document: KnowledgeDocument, kb: SupportKnowledgeBase): KbItem {
   return {
-    id: document.id,
-    name: document.title,
-    subtitle: `${kb.name}${document.size_bytes ? ` - ${Math.max(1, Math.round(document.size_bytes / 1024))} KB` : ""}`,
-    type: documentType(document),
-    source: document.source_type === "url" ? "Website" : document.source_type === "faq" ? "Manual" : "Upload",
-    status: documentStatus(document),
-    updatedDate: formatDate(document.indexed_at ?? document.created_at),
-    updatedBy: "Synced from API",
-    chunks: document.chunk_count.toLocaleString(),
-    icon: documentIcon(document),
+    id: doc.id,
+    kbId: kb.id,
+    kbName: kb.name,
+    title: doc.title,
+    typeLabel,
+    sourceType: doc.source_type,
+    sourceUri: doc.source_uri,
+    status,
+    chunks: doc.chunk_count,
+    sizeKb: Math.max(1, Math.round((doc.size_bytes ?? 0) / 1024)),
+    updatedAt: formatDate(doc.indexed_at ?? doc.created_at),
+    error: doc.error,
   }
 }
 
-/* ------------------------------------ page ------------------------------------ */
-
-type KbTab = "all" | "documents" | "faqs" | "web" | "notion" | "api"
+/* ----------------------------------- page ---------------------------------- */
 
 export function KnowledgeBase() {
-  const [tab, setTab] = useState<KbTab>("all")
+  const [typeFilter, setTypeFilter] = useState<DocTypeFilter>("all")
+  const [kbFilter, setKbFilter] = useState<string>("all")
   const [query, setQuery] = useState("")
+
+  // Add content dialog
   const [addOpen, setAddOpen] = useState(false)
+  const [addSourceType, setAddSourceType] = useState<AddSourceType>("text")
   const [addTitle, setAddTitle] = useState("")
   const [addContent, setAddContent] = useState("")
+  const [addUrl, setAddUrl] = useState("")
   const [addKbId, setAddKbId] = useState("")
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState("")
+
+  // Test retrieval dialog
   const [testOpen, setTestOpen] = useState(false)
   const [testQuery, setTestQuery] = useState("")
   const [testing, setTesting] = useState(false)
   const [testError, setTestError] = useState("")
   const [testHits, setTestHits] = useState<KnowledgeSearchHit[]>([])
+
+  // Document inspector & re-index state
+  const [selectedDoc, setSelectedDoc] = useState<KbRowItem | null>(null)
+  const [reindexingId, setReindexingId] = useState<string | null>(null)
 
   const knowledge = useSupportData("knowledge-base", async (signal) => {
     const kbs = await listKnowledgeBases(signal)
@@ -195,7 +161,7 @@ export function KnowledgeBase() {
     return {
       kbs,
       items: groups.flatMap(({ kb, documents }) =>
-        documents.map((document) => toKbItem(document, kb)),
+        documents.map((doc) => toRowItem(doc, kb)),
       ),
     }
   })
@@ -203,47 +169,55 @@ export function KnowledgeBase() {
   const kbs = knowledge.data?.kbs ?? []
   const items = knowledge.data?.items ?? []
 
-  const rows = useMemo(() => {
+  const totalChunks = useMemo(
+    () => items.reduce((sum, item) => sum + item.chunks, 0),
+    [items],
+  )
+  const indexedCount = useMemo(
+    () => items.filter((item) => item.status === "Indexed").length,
+    [items],
+  )
+  const indexRate = items.length === 0 ? 100 : Math.round((indexedCount / items.length) * 100)
+
+  const typeCounts = useMemo(
+    () => ({
+      all: items.length,
+      text: items.filter((i) => i.typeLabel === "Document").length,
+      faq: items.filter((i) => i.typeLabel === "FAQ").length,
+      url: items.filter((i) => i.typeLabel === "Web Page").length,
+    }),
+    [items],
+  )
+
+  const filteredRows = useMemo(() => {
     let list = items
-    if (tab === "documents") list = list.filter((i) => i.type === "Document")
-    if (tab === "faqs") list = list.filter((i) => i.type === "FAQ")
-    if (tab === "web") list = list.filter((i) => i.type === "Web Page")
-    if (tab === "notion") list = list.filter((i) => i.source === "Notion")
-    if (tab === "api") list = list.filter((i) => i.type === "API")
-    const q = query.trim().toLowerCase()
-    if (q) list = list.filter((i) => `${i.name} ${i.subtitle}`.toLowerCase().includes(q))
-    return list
-  }, [items, tab, query])
-
-  const count = (type: KbItem["type"]) => items.filter((item) => item.type === type).length
-
-  const tabs: { key: KbTab; label: string; count: number }[] = [
-    { key: "all", label: "All Content", count: items.length },
-    { key: "documents", label: "Documents", count: count("Document") },
-    { key: "faqs", label: "FAQs", count: count("FAQ") },
-    { key: "web", label: "Web Pages", count: count("Web Page") },
-    { key: "notion", label: "Notion", count: 0 },
-    { key: "api", label: "API Sources", count: 0 },
-  ]
-
-  const kpiDisplay = (id: string) => {
-    if (id === "docs") return String(items.length)
-    if (id === "chunks") {
-      return items
-        .reduce((total, item) => total + Number(item.chunks.replace(/,/g, "") || 0), 0)
-        .toLocaleString()
+    if (kbFilter !== "all") {
+      list = list.filter((i) => i.kbId === kbFilter)
     }
-    if (id === "faqs") return String(count("FAQ"))
-    return String(count("Web Page"))
-  }
-  const kpis = kbKpis.map((kpi) => ({ ...kpi, display: kpiDisplay(kpi.id) }))
+    if (typeFilter === "text") list = list.filter((i) => i.typeLabel === "Document")
+    if (typeFilter === "faq") list = list.filter((i) => i.typeLabel === "FAQ")
+    if (typeFilter === "url") list = list.filter((i) => i.typeLabel === "Web Page")
+
+    const q = query.trim().toLowerCase()
+    if (q) {
+      list = list.filter((i) =>
+        `${i.title} ${i.kbName} ${i.typeLabel} ${i.sourceUri ?? ""}`.toLowerCase().includes(q),
+      )
+    }
+    return list
+  }, [items, kbFilter, typeFilter, query])
 
   const submitContent = async (event: FormEvent) => {
     event.preventDefault()
-    if (!addTitle.trim() || !addContent.trim()) {
-      setFormError("A title and content are required.")
+    if (!addTitle.trim() || (!addContent.trim() && addSourceType !== "url")) {
+      setFormError("Please enter a title and content.")
       return
     }
+    if (addSourceType === "url" && !addUrl.trim()) {
+      setFormError("Please enter a valid web URL.")
+      return
+    }
+
     setSaving(true)
     setFormError("")
     try {
@@ -252,27 +226,45 @@ export function KnowledgeBase() {
         const kb = await createKnowledgeBase({ name: "Company knowledge" })
         kbId = kb.id
       }
-      const document = await createDocument(kbId, {
+      const doc = await createDocument(kbId, {
         title: addTitle.trim(),
-        content: addContent.trim(),
-        source_type: "text",
+        content:
+          addSourceType === "url"
+            ? addContent.trim() || `Indexed web page from ${addUrl.trim()}`
+            : addContent.trim(),
+        source_type: addSourceType,
+        source_uri: addSourceType === "url" ? addUrl.trim() : undefined,
       })
       try {
-        await indexDocument(document.id)
+        await indexDocument(doc.id)
       } catch (error) {
-        setFormError(`Document saved, but indexing failed: ${errorMessage(error)}`)
+        setFormError(`Saved, but indexing failed: ${errorMessage(error)}`)
         knowledge.reload()
         return
       }
       setAddOpen(false)
       setAddTitle("")
       setAddContent("")
-      setAddKbId("")
+      setAddUrl("")
+      setAddSourceType("text")
       knowledge.reload()
     } catch (error) {
       setFormError(errorMessage(error))
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleReindex = async (item: KbRowItem) => {
+    setReindexingId(item.id)
+    try {
+      await indexDocument(item.id)
+      knowledge.reload()
+      if (selectedDoc?.id === item.id) {
+        setSelectedDoc({ ...item, status: "Indexed" })
+      }
+    } finally {
+      setReindexingId(null)
     }
   }
 
@@ -297,631 +289,582 @@ export function KnowledgeBase() {
     }
   }
 
+  const typeTabs: { key: DocTypeFilter; label: string; count: number }[] = [
+    { key: "all", label: "All", count: typeCounts.all },
+    { key: "text", label: "Documents", count: typeCounts.text },
+    { key: "faq", label: "FAQs", count: typeCounts.faq },
+    { key: "url", label: "Web Pages", count: typeCounts.url },
+  ]
+
   return (
-    <div className="mx-auto max-w-[1360px] px-4 py-6 sm:px-6">
-      {/* Page header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-5">
+    <div className="mx-auto max-w-[1200px] px-4 py-6 sm:px-6">
+      {/* Page Header */}
+      <header className="flex flex-wrap items-start justify-between gap-4 pb-6">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#0f172a]">Knowledge Base</h1>
-          <p className="mt-0.5 text-[13px] text-[#6b7280]">
-            Manage your company knowledge, FAQs and documents to help AI agents answer customer
-            queries accurately.
+          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#0f172a]">
+            Knowledge Base
+          </h1>
+          <p className="mt-1 text-[13.5px] text-[#64748b]">
+            Keep your documents, FAQs, and web pages indexed so AI agents answer with verified
+            context.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Test Retrieval Dialog */}
           <Dialog open={testOpen} onOpenChange={setTestOpen}>
             <DialogTrigger asChild>
-              <button className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e5e7eb] bg-white px-3 text-[12.5px] font-medium text-[#374151] transition-colors hover:bg-[#f9fafb]">
+              <button
+                type="button"
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#e2e8f0] bg-white px-3.5 text-[13px] font-medium text-[#334155] shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:bg-[#f8fafc] hover:text-[#0f172a]"
+              >
                 <Sparkles className="size-3.5 text-[#2563eb]" />
-                Test Knowledge
+                Test Retrieval
               </button>
             </DialogTrigger>
             <DialogContent
-              title="Test Knowledge"
-              description="Search the same indexed content your AI agents use."
+              title="Test Knowledge Retrieval"
+              description="Run a semantic query against the exact chunks your AI agents read."
               className="max-w-lg"
             >
-              <form onSubmit={runSearch} className="space-y-3">
+              <form onSubmit={runSearch} className="space-y-4">
                 <div className="flex gap-2">
                   <input
                     value={testQuery}
                     onChange={(event) => setTestQuery(event.target.value)}
-                    placeholder="Ask a question..."
-                    className="h-10 min-w-0 flex-1 rounded-lg border border-[#e2e8f0] px-3 text-[13px] outline-none focus:border-[#93b4f5] focus:ring-2 focus:ring-[#2563eb]/15"
+                    placeholder="Ask a customer question..."
+                    aria-label="Test query"
+                    className="h-10 min-w-0 flex-1 rounded-lg border border-[#e2e8f0] px-3 text-[13px] text-[#0f172a] outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15"
                   />
                   <button
                     type="submit"
                     disabled={testing || kbs.length === 0 || !testQuery.trim()}
-                    className="h-10 rounded-lg bg-[#0f172a] px-4 text-[13px] font-medium text-white disabled:opacity-50"
+                    className="h-10 shrink-0 rounded-lg bg-[#0f172a] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#1e293b] disabled:opacity-50"
                   >
                     {testing ? "Searching..." : "Search"}
                   </button>
                 </div>
+
                 {kbs.length === 0 && (
-                  <p className="text-[12.5px] text-[#c2410c]">Add a document before testing search.</p>
+                  <p className="text-[12.5px] text-[#b45309]">
+                    Add at least one document before testing retrieval.
+                  </p>
                 )}
                 {testError && <p className="text-[12.5px] text-[#dc2626]">{testError}</p>}
-                <div className="max-h-72 space-y-2 overflow-y-auto">
+
+                <div className="max-h-72 space-y-2.5 overflow-y-auto">
                   {testHits.map((hit, index) => (
-                    <article key={`${hit.document_id}-${index}`} className="rounded-lg border border-[#eef1f6] p-3">
+                    <article
+                      key={`${hit.document_id}-${index}`}
+                      className="rounded-xl border border-[#e8ebf1] bg-[#fafbfc] p-3.5"
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-[12.5px] font-semibold text-[#0f172a]">
+                        <p className="truncate text-[13px] font-semibold text-[#0f172a]">
                           {hit.title ?? "Knowledge result"}
                         </p>
                         {hit.score !== null && (
-                          <span className="text-[11.5px] font-medium text-[#059669]">
+                          <span className="shrink-0 rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[11px] font-medium text-[#047857] tabular-nums">
                             {Math.round(hit.score * 100)}% match
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 line-clamp-3 text-[12px] leading-relaxed text-[#64748b]">{hit.text}</p>
+                      <p className="mt-1.5 line-clamp-3 text-[12.5px] leading-relaxed text-[#475569]">
+                        {hit.text}
+                      </p>
                     </article>
                   ))}
                   {!testing && testHits.length === 0 && testQuery && !testError && (
-                    <p className="py-4 text-center text-[12.5px] text-[#94a3b8]">No matching chunks found.</p>
+                    <p className="py-6 text-center text-[13px] text-[#94a3b8]">
+                      No matching chunks found for that query.
+                    </p>
                   )}
                 </div>
               </form>
             </DialogContent>
           </Dialog>
+
+          {/* Add Content Dialog */}
           <Dialog open={addOpen} onOpenChange={setAddOpen}>
             <DialogTrigger asChild>
-              <button className="inline-flex h-9.5 items-center gap-2 rounded-lg bg-[#0f172a] px-4 text-[13.5px] font-medium text-white shadow-[0_1px_2px_rgba(15,23,42,0.08)] transition-colors hover:bg-[#1e293b]">
+              <button
+                type="button"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2563eb] px-4 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(37,99,235,0.25)] transition-colors hover:bg-[#1d4ed8]"
+              >
                 <Plus className="size-4" strokeWidth={2.2} />
                 Add Content
-                <ChevronDown className="size-3.5 opacity-70" />
               </button>
             </DialogTrigger>
-            <DialogContent title="Add content" description="Create a document and index it for AI retrieval.">
-              <form onSubmit={submitContent} className="space-y-3">
+            <DialogContent
+              title="Add Knowledge Content"
+              description="Add a document, FAQ entry, or web page and index it for AI retrieval."
+              className="max-w-lg"
+            >
+              <form onSubmit={submitContent} className="space-y-4">
+                {/* Source type selector */}
+                <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Content type">
+                  {(
+                    [
+                      { key: "text", label: "Document", Icon: FileText },
+                      { key: "faq", label: "FAQ", Icon: HelpCircle },
+                      { key: "url", label: "Web Page", Icon: Globe },
+                    ] as const
+                  ).map(({ key, label, Icon }) => {
+                    const active = addSourceType === key
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setAddSourceType(key)}
+                        className={cn(
+                          "flex items-center justify-center gap-1.5 rounded-lg border py-2 text-[12.5px] font-medium transition-colors",
+                          active
+                            ? "border-[#2563eb] bg-[#eff6ff] text-[#1d4ed8]"
+                            : "border-[#e2e8f0] bg-white text-[#475569] hover:bg-[#f8fafc]",
+                        )}
+                      >
+                        <Icon className="size-3.5" />
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
+
                 {kbs.length > 0 && (
-                  <select
-                    value={addKbId || kbs[0].id}
-                    onChange={(event) => setAddKbId(event.target.value)}
-                    className="h-10 w-full rounded-lg border border-[#e2e8f0] bg-white px-3 text-[13px] outline-none focus:border-[#93b4f5]"
-                  >
-                    {kbs.map((kb) => (
-                      <option key={kb.id} value={kb.id}>
-                        {kb.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div>
+                    <label className="mb-1.5 block text-[12px] font-medium text-[#475569]">
+                      Collection
+                    </label>
+                    <select
+                      value={addKbId || kbs[0].id}
+                      onChange={(event) => setAddKbId(event.target.value)}
+                      className="h-10 w-full rounded-lg border border-[#e2e8f0] bg-white px-3 text-[13px] text-[#0f172a] outline-none focus:border-[#2563eb]"
+                    >
+                      {kbs.map((kb) => (
+                        <option key={kb.id} value={kb.id}>
+                          {kb.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 )}
-                <input
-                  value={addTitle}
-                  onChange={(event) => setAddTitle(event.target.value)}
-                  placeholder="Document title"
-                  className="h-10 w-full rounded-lg border border-[#e2e8f0] px-3 text-[13px] outline-none focus:border-[#93b4f5] focus:ring-2 focus:ring-[#2563eb]/15"
-                />
-                <textarea
-                  value={addContent}
-                  onChange={(event) => setAddContent(event.target.value)}
-                  placeholder="Paste the content your agent should know..."
-                  rows={8}
-                  className="w-full rounded-lg border border-[#e2e8f0] p-3 text-[13px] outline-none focus:border-[#93b4f5] focus:ring-2 focus:ring-[#2563eb]/15"
-                />
+
+                <div>
+                  <label className="mb-1.5 block text-[12px] font-medium text-[#475569]">
+                    Title
+                  </label>
+                  <input
+                    value={addTitle}
+                    onChange={(event) => setAddTitle(event.target.value)}
+                    placeholder={
+                      addSourceType === "faq"
+                        ? "e.g., How do I reset my workspace API key?"
+                        : "e.g., Warranty & Replacement Policy"
+                    }
+                    className="h-10 w-full rounded-lg border border-[#e2e8f0] px-3 text-[13px] text-[#0f172a] outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15"
+                  />
+                </div>
+
+                {addSourceType === "url" && (
+                  <div>
+                    <label className="mb-1.5 block text-[12px] font-medium text-[#475569]">
+                      Source URL
+                    </label>
+                    <input
+                      type="url"
+                      value={addUrl}
+                      onChange={(event) => setAddUrl(event.target.value)}
+                      placeholder="https://docs.yourcompany.com/getting-started"
+                      className="h-10 w-full rounded-lg border border-[#e2e8f0] px-3 text-[13px] text-[#0f172a] outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1.5 block text-[12px] font-medium text-[#475569]">
+                    {addSourceType === "url" ? "Notes or extracted summary (optional)" : "Content"}
+                  </label>
+                  <textarea
+                    value={addContent}
+                    onChange={(event) => setAddContent(event.target.value)}
+                    placeholder="Paste the content your AI agents should reference..."
+                    rows={6}
+                    className="w-full rounded-lg border border-[#e2e8f0] p-3 text-[13px] text-[#0f172a] outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/15"
+                  />
+                </div>
+
                 {formError && <p className="text-[12.5px] text-[#dc2626]">{formError}</p>}
+
                 <button
                   type="submit"
                   disabled={saving}
-                  className="h-10 w-full rounded-lg bg-[#0f172a] text-[13px] font-medium text-white disabled:opacity-50"
+                  className="h-10 w-full rounded-lg bg-[#0f172a] text-[13px] font-medium text-white transition-colors hover:bg-[#1e293b] disabled:opacity-50"
                 >
-                  {saving ? "Saving and indexing..." : "Add and index"}
+                  {saving ? "Saving & indexing..." : "Save and index"}
                 </button>
               </form>
             </DialogContent>
           </Dialog>
         </div>
-      </div>
+      </header>
 
-      {/* Content grid */}
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_345px]">
-        {/* Primary column */}
-        <div className="min-w-0 space-y-5">
-          {/* Unified KPI strip */}
-          <div className="rounded-[14px] border border-[#e5e7eb] bg-[#f8f9fa] p-1">
-            <div className="flex items-center justify-between px-3 py-2">
-              <span className="text-[12.5px] font-medium text-[#374151]">Knowledge Overview</span>
-              <span className="text-[11.5px] text-[#6b7280]">Indexed &amp; synced</span>
-            </div>
-            <div className="grid grid-cols-1 divide-y divide-[#e5e7eb] overflow-hidden rounded-[10px] border border-[#e5e7eb] bg-white sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4">
-              {kpis.map((kpi, i) => (
-                <KbMetricCard key={kpi.id} kpi={kpi} index={i} />
-              ))}
-            </div>
-          </div>
-
-          {knowledge.error ? (
-            <div className="rounded-[12px] border border-[#fecaca] bg-[#fef2f2] px-4 py-3 text-[13px] text-[#b91c1c]">
-              {errorMessage(knowledge.error)}
-            </div>
-          ) : null}
-
-          {/* Table */}
-          <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={motionDelay(1)}>
-            <Panel className="overflow-hidden">
-              {/* Tabs + search */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5e7eb] bg-[#f8f9fa] px-4 py-2.5">
-                <div className="inline-flex flex-wrap items-center rounded-lg border border-[#e5e7eb] bg-[#f3f4f6] p-0.5">
-                  {tabs.map((t) => (
-                    <button
-                      key={t.key}
-                      onClick={() => setTab(t.key)}
-                      role="tab"
-                      aria-selected={tab === t.key}
-                      className={cn(
-                        "flex items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition-all",
-                        tab === t.key
-                          ? "bg-white text-[#0f172a] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
-                          : "text-[#6b7280] hover:text-[#0f172a]",
-                      )}
-                    >
-                      {t.label}
-                      <span
-                        className={cn(
-                          "rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold leading-none",
-                          tab === t.key ? "bg-[#f3f4f6] text-[#0f172a]" : "text-[#9ca3af]",
-                        )}
-                      >
-                        {t.count}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <div className="flex items-center gap-2 pb-3">
-                  <div className="flex h-9 w-[220px] items-center gap-2 rounded-[10px] border border-[#e8ebf1] bg-[#f7f8fb] px-3 transition-colors focus-within:border-[#c7d7f5] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#2563eb]/15">
-                    <Search className="size-3.5 shrink-0 text-[#94a3b8]" />
-                    <input
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="Search knowledge base..."
-                      aria-label="Search knowledge base"
-                      className="w-full bg-transparent text-[12.5px] text-[#0f172a] outline-none placeholder:text-[#94a3b8]"
-                    />
-                  </div>
-                  <button className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc]">
-                    <ListFilter className="size-3.5 text-[#64748b]" /> Filters
-                  </button>
-                </div>
-              </div>
-
-              {/* Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[880px] border-collapse text-left">
-                  <thead>
-                    <tr className="border-b border-[#eef1f6] text-[12px] font-medium text-[#94a3b8]">
-                      <th className="w-10 py-3 pl-5 font-medium">
-                        <input type="checkbox" aria-label="Select all" className="size-3.5 accent-[#2563eb]" />
-                      </th>
-                      <th className="py-3 font-medium">Name</th>
-                      <th className="py-3 font-medium">Type</th>
-                      <th className="py-3 font-medium">Source</th>
-                      <th className="py-3 font-medium">Status</th>
-                      <th className="py-3 font-medium">Last Updated</th>
-                      <th className="py-3 font-medium">Chunks</th>
-                      <th className="py-3 pr-5 text-right font-medium">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((item) => (
-                      <KbRow key={item.id} item={item} />
-                    ))}
-                    {rows.length === 0 && (
-                      <tr>
-                        <td colSpan={8} className="py-10 text-center text-[13px] text-[#94a3b8]">
-                          {knowledge.loading
-                            ? "Loading knowledge base..."
-                            : tab === "notion" || tab === "api"
-                              ? "No items in this source yet."
-                              : items.length === 0
-                                ? "No documents yet. Add content to get started."
-                                : "No content matches your search."}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Footer */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#eef1f6] px-5 py-3.5">
-                <p className="text-[12.5px] text-[#94a3b8]">
-                  Showing {rows.length === 0 ? 0 : 1} to {rows.length} of {rows.length} items
-                </p>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    aria-label="Previous page"
-                    className="flex size-8 items-center justify-center rounded-lg border border-[#e2e8f0] bg-white text-[#64748b] transition-colors hover:bg-[#f1f5f9]"
-                  >
-                    <ChevronRight className="size-4 rotate-180" />
-                  </button>
-                  {Array.from({ length: Math.max(1, Math.ceil(rows.length / 10)) }, (_, index) => index + 1).map((p) => (
-                    <button
-                      key={p}
-                      className={cn(
-                        "flex size-8 items-center justify-center rounded-lg text-[12.5px] font-medium transition-colors",
-                        p === 1 ? "bg-[#2563eb] text-white" : "text-[#475569] hover:bg-[#f1f5f9]",
-                      )}
-                    >
-                      {p}
-                    </button>
-                  ))}
-                  <button
-                    aria-label="Next page"
-                    className="flex size-8 items-center justify-center rounded-lg border border-[#e2e8f0] bg-white text-[#64748b] transition-colors hover:bg-[#f1f5f9]"
-                  >
-                    <ChevronRight className="size-4" />
-                  </button>
-                  <SelectMenu
-                    value="10 per page"
-                    options={["10 per page", "20 per page", "50 per page"]}
-                    onChange={() => undefined}
-                    className="ml-2 h-8.5 text-[12.5px]"
-                  />
-                </div>
-              </div>
-            </Panel>
-          </motion.div>
-        </div>
-
-        {/* Right column */}
-        <div className="min-w-0 space-y-5">
-          <KbStatusCard items={items} />
-          <AddKnowledgeCard onAdd={() => setAddOpen(true)} />
-          <ConnectedSourcesCard kbs={kbs} />
-          <AiUsageCard items={items} />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/* ------------------------------- metric card ------------------------------- */
-
-const kpiTones = {
-  blue: {
-    iconBg: "bg-[#dbeafe] text-[#2563eb]",
-    bar: "#3b82f6",
-    icon: FileText,
-  },
-  green: {
-    iconBg: "bg-[#dcfce7] text-[#16a34a]",
-    bar: "#22c55e",
-    icon: Database,
-  },
-  purple: {
-    iconBg: "bg-[#f3e8ff] text-[#9333ea]",
-    bar: "#a855f7",
-    icon: HelpCircle,
-  },
-  blue2: {
-    iconBg: "bg-[#e0e7ff] text-[#4f46e5]",
-    bar: "#6366f1",
-    icon: Globe,
-  },
-} as const
-
-function KbMetricCard({ kpi }: { kpi: (typeof kbKpis)[number]; index: number }) {
-  const t = kpiTones[kpi.tone]
-  const Icon = t.icon
-  const data = kpi.sparkline.map((v, i) => ({ i, v }))
-
-  return (
-    <div className="p-4">
-      <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#6b7280]">
-        <Icon className="size-3.5" strokeWidth={1.9} />
-        <h3 className="truncate">{kpi.title}</h3>
-      </div>
-      <div className="mt-2 flex items-end justify-between gap-2">
-        <p className="text-[24px] font-semibold leading-none tracking-[-0.02em] text-[#0f172a] tabular-nums">
-          {kpi.display}
-        </p>
-        <div className="h-[28px] w-[64px] shrink-0">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data} margin={{ top: 2, right: 0, bottom: 0, left: 0 }} barCategoryGap="22%">
-              <Bar dataKey="v" fill={t.bar} radius={[2, 2, 0, 0]} isAnimationActive={false} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-      <p className="mt-2 flex items-center gap-1 text-[11.5px]">
-        <span className="inline-flex items-center gap-0.5 font-medium text-[#16a34a]">
-          <ArrowUp className="size-3" strokeWidth={2.3} />
-          {kpi.deltaPct}%
-        </span>
-        <span className="text-[#6b7280]">vs last month</span>
-      </p>
-    </div>
-  )
-}
-
-/* -------------------------------- table row -------------------------------- */
-
-function KbRow({ item }: { item: KbItem }) {
-  return (
-    <tr className="cursor-pointer border-b border-[#f1f5f9] text-[13px] transition-colors last:border-b-0 hover:bg-[#f8fafc]">
-      <td className="py-3 pl-5" onClick={(e) => e.stopPropagation()}>
-        <input type="checkbox" aria-label={`Select ${item.name}`} className="size-3.5 accent-[#2563eb]" />
-      </td>
-      <td className="py-3">
-        <span className="flex items-center gap-3">
-          <KbIcon kind={item.icon} className="size-9 shrink-0" />
-          <span className="min-w-0">
-            <span className="block truncate text-[13px] font-semibold text-[#0f172a]">{item.name}</span>
-            <span className="block truncate text-[11.5px] text-[#94a3b8]">{item.subtitle}</span>
-          </span>
-        </span>
-      </td>
-      <td className="py-3">
-        <span className={cn("inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-medium", typeTones[item.type])}>
-          {item.type}
-        </span>
-      </td>
-      <td className="py-3 text-[#475569]">{item.source}</td>
-      <td className="py-3">
-        <span className={cn("inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-medium", statusTones[item.status])}>
-          {item.status}
-        </span>
-      </td>
-      <td className="py-3">
-        <span className="block text-[12.5px] text-[#334155]">{item.updatedDate}</span>
-        <span className="block text-[11.5px] text-[#94a3b8]">{item.updatedBy}</span>
-      </td>
-      <td className="py-3 tabular-nums text-[#475569]">{item.chunks}</td>
-      <td className="py-3 pr-5" onClick={(e) => e.stopPropagation()}>
-        <span className="flex justify-end">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              aria-label={`Actions for ${item.name}`}
-              className="flex size-8 items-center justify-center rounded-lg text-[#94a3b8] transition-colors hover:bg-[#f1f5f9] hover:text-[#475569] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]/40"
-            >
-              <MoreVertical className="size-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem>View details</DropdownMenuItem>
-              <DropdownMenuItem>Re-index</DropdownMenuItem>
-              <DropdownMenuItem>Download</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-[#dc2626] data-[highlighted]:bg-[#fef2f2] data-[highlighted]:text-[#dc2626]">
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </span>
-      </td>
-    </tr>
-  )
-}
-
-/* ------------------------------ right column ------------------------------ */
-
-function KbStatusCard({ items }: { items: KbItem[] }) {
-  const status = kbStatus.map((entry) => ({
-    ...entry,
-    value: items.filter((item) => item.status === entry.label).length,
-  }))
-  const indexed = items.filter((item) => item.status === "Indexed").length
-  const indexRate = items.length === 0 ? 0 : Math.round((indexed / items.length) * 100)
-
-  return (
-    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={motionDelay(0)}>
-      <Panel className="px-5 pb-5 pt-5">
-        <h2 className="text-[15.5px] font-semibold tracking-[-0.01em] text-[#0f172a]">
-          Knowledge Base Status
-        </h2>
-        <div className="mt-3 flex items-center gap-4">
-          <div className="relative h-[148px] w-[148px] shrink-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={status}
-                  dataKey="value"
-                  innerRadius={52}
-                  outerRadius={70}
-                  startAngle={90}
-                  endAngle={-270}
-                  paddingAngle={2}
-                  stroke="none"
-                  animationDuration={900}
-                >
-                  {status.map((s) => (
-                    <Cell key={s.label} fill={s.color} />
-                  ))}
-                </Pie>
-              </PieChart>
-            </ResponsiveContainer>
-            <span className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-[22px] font-bold tracking-[-0.02em] text-[#0f172a]">{indexRate}%</span>
-              <span className="text-[11.5px] text-[#94a3b8]">Indexed</span>
+      {/* Compact 3-Stat Overview Strip */}
+      <motion.section
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35 }}
+        aria-label="Knowledge summary"
+        className="mb-5 grid grid-cols-1 divide-y divide-[#e8ebf1] overflow-hidden rounded-[14px] border border-[#e8ebf1] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+      >
+        <div className="px-5 py-4">
+          <p className="text-[12px] font-medium text-[#64748b]">Total Documents</p>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-[24px] font-semibold tracking-[-0.02em] text-[#0f172a] tabular-nums">
+              {items.length}
+            </span>
+            <span className="text-[12px] text-[#94a3b8]">
+              across {kbs.length} {kbs.length === 1 ? "collection" : "collections"}
             </span>
           </div>
-          <div className="min-w-0 flex-1 space-y-2.5">
-            {status.map((s) => (
-              <div key={s.label} className="flex items-center gap-2 text-[12.5px]">
-                <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
-                <span className="text-[#475569]">{s.label}</span>
-                <span className="ml-auto font-semibold text-[#0f172a]">{s.value}</span>
-              </div>
-            ))}
+        </div>
+
+        <div className="px-5 py-4">
+          <p className="text-[12px] font-medium text-[#64748b]">Indexed Chunks</p>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-[24px] font-semibold tracking-[-0.02em] text-[#0f172a] tabular-nums">
+              {totalChunks.toLocaleString()}
+            </span>
+            <span className="text-[12px] text-[#94a3b8]">ready for semantic search</span>
           </div>
         </div>
-      </Panel>
-    </motion.div>
-  )
-}
 
-const actionIcons = {
-  upload: { Icon: Upload, cls: "bg-[#dbeafe] text-[#2563eb]" },
-  globe: { Icon: Globe, cls: "bg-[#dcfce7] text-[#16a34a]" },
-  faq: { Icon: HelpCircle, cls: "bg-[#ffedd5] text-[#ea580c]" },
-  db: { Icon: Database, cls: "bg-[#ccfbf1] text-[#0d9488]" },
-} as const
-
-function AddKnowledgeCard({ onAdd }: { onAdd: () => void }) {
-  return (
-    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={motionDelay(1)}>
-      <Panel className="px-5 pb-3 pt-5">
-        <h2 className="text-[15.5px] font-semibold tracking-[-0.01em] text-[#0f172a]">Add Knowledge</h2>
-        <div className="mt-1">
-          {addKnowledgeActions.map((a) => {
-            const { Icon, cls } = actionIcons[a.icon]
-            return (
-              <button
-                key={a.id}
-                onClick={onAdd}
-                className="flex w-full items-center gap-3 border-b border-[#eef1f6] py-3 text-left transition-colors last:border-b-0 hover:bg-[#f8fafc]"
-              >
-                <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-[10px]", cls)}>
-                  <Icon className="size-4" strokeWidth={2} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-semibold text-[#0f172a]">{a.title}</span>
-                  <span className="block truncate text-[12px] text-[#94a3b8]">{a.sub}</span>
-                </span>
-                <ChevronRight className="size-4 shrink-0 text-[#cbd5e1]" />
-              </button>
-            )
-          })}
+        <div className="px-5 py-4">
+          <p className="text-[12px] font-medium text-[#64748b]">Index Health</p>
+          <div className="mt-1.5 flex items-center gap-2.5">
+            <span className="text-[24px] font-semibold tracking-[-0.02em] text-[#0f172a] tabular-nums">
+              {indexRate}%
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-[11.5px] font-medium text-[#047857]">
+              <CheckCircle2 className="size-3" />
+              {indexedCount} of {items.length} indexed
+            </span>
+          </div>
         </div>
-      </Panel>
-    </motion.div>
-  )
-}
+      </motion.section>
 
-function SourceIcon({ kind }: { kind: (typeof connectedSources)[number]["icon"] }) {
-  if (kind === "notion") {
-    return (
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-[#0f172a] text-[13px] font-bold text-white">
-        N
-      </span>
-    )
-  }
-  if (kind === "drive") {
-    return (
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-[#f8fafc]">
-        <svg viewBox="0 0 24 24" className="size-4.5" aria-hidden>
-          <path d="M8.2 3h7.6L22 15.6H14.4L8.2 3Z" fill="#ffc107" />
-          <path d="M8.2 3 1 15.6 4.8 22l7.2-12.6L8.2 3Z" fill="#1e88e5" />
-          <path d="M14.4 15.6H22l-3.8 6.4H10.6l3.8-6.4Z" fill="#4caf50" />
-        </svg>
-      </span>
-    )
-  }
-  if (kind === "postgres") {
-    return (
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-[#eff6ff] text-[#1d4ed8]">
-        <Database className="size-4" />
-      </span>
-    )
-  }
-  if (kind === "api") {
-    return (
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-[#f3e8ff] text-[#7c3aed]">
-        <Link2 className="size-4" />
-      </span>
-    )
-  }
-  return (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-[#dbeafe] text-[#2563eb]">
-      <Globe className="size-4" />
-    </span>
-  )
-}
-
-function ConnectedSourcesCard({ kbs }: { kbs: SupportKnowledgeBase[] }) {
-  return (
-    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={motionDelay(2)}>
-      <Panel>
-        <div className="flex items-center justify-between gap-3 px-5 pb-3 pt-5">
-          <h2 className="text-[15.5px] font-semibold tracking-[-0.01em] text-[#0f172a]">
-            Connected Sources
-          </h2>
-          <button className="text-[12.5px] font-medium text-[#2563eb] hover:underline">View All</button>
+      {knowledge.error ? (
+        <div className="mb-5 rounded-xl border border-[#fecaca] bg-[#fef2f2] px-4 py-3 text-[13px] text-[#b91c1c]">
+          {errorMessage(knowledge.error)}
         </div>
-        <div className="px-3.5 pb-4">
-          {kbs.map((kb) => (
+      ) : null}
+
+      {/* Main Content Panel */}
+      <motion.section
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, delay: 0.05 }}
+        className="overflow-hidden rounded-[14px] border border-[#e8ebf1] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+      >
+        {/* Filter & Search Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e8ebf1] bg-[#fafbfc] px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Type Tabs */}
             <div
-              key={kb.id}
-              className="flex items-center gap-3 rounded-[12px] px-1.5 py-2.5 transition-colors hover:bg-[#f8fafc]"
+              className="inline-flex flex-wrap items-center rounded-lg border border-[#e2e8f0] bg-[#f1f5f9] p-0.5"
+              role="tablist"
+              aria-label="Filter by content type"
             >
-              <SourceIcon kind="postgres" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-semibold text-[#0f172a]">{kb.name}</span>
-                <span className="block truncate text-[11.5px] text-[#94a3b8]">
-                  {kb.description || `${kb.embedding_dimensions}-dim embeddings`}
-                </span>
-              </span>
-              <span className="inline-flex shrink-0 rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[11px] font-medium text-[#059669]">
-                {kb.status}
-              </span>
-              <button
-                aria-label={`Options for ${kb.name}`}
-                className="flex size-7 shrink-0 items-center justify-center rounded-lg text-[#94a3b8] transition-colors hover:bg-[#f1f5f9] hover:text-[#475569]"
-              >
-                <MoreVertical className="size-4" />
-              </button>
+              {typeTabs.map((t) => {
+                const active = typeFilter === t.key
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTypeFilter(t.key)}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition-all",
+                      active
+                        ? "bg-white text-[#0f172a] shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+                        : "text-[#64748b] hover:text-[#0f172a]",
+                    )}
+                  >
+                    {t.label}
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold leading-none tabular-nums",
+                        active ? "bg-[#f1f5f9] text-[#0f172a]" : "text-[#94a3b8]",
+                      )}
+                    >
+                      {t.count}
+                    </span>
+                  </button>
+                )
+              })}
             </div>
-          ))}
-          {kbs.length === 0 && (
-            <p className="px-2 py-4 text-center text-[12.5px] text-[#94a3b8]">No knowledge bases yet.</p>
+
+            {/* Collection Filter (only shown when > 1 knowledge base exists) */}
+            {kbs.length > 1 && (
+              <select
+                value={kbFilter}
+                onChange={(e) => setKbFilter(e.target.value)}
+                aria-label="Filter by collection"
+                className="h-8 rounded-lg border border-[#e2e8f0] bg-white px-2.5 text-[12px] font-medium text-[#334155] outline-none focus:border-[#2563eb]"
+              >
+                <option value="all">All collections ({kbs.length})</option>
+                {kbs.map((kb) => (
+                  <option key={kb.id} value={kb.id}>
+                    {kb.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {/* Search Input */}
+          <div className="flex h-8.5 w-full items-center gap-2 rounded-lg border border-[#e2e8f0] bg-white px-3 transition-colors focus-within:border-[#2563eb] focus-within:ring-2 focus-within:ring-[#2563eb]/12 sm:w-[240px]">
+            <Search className="size-3.5 shrink-0 text-[#94a3b8]" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search documents..."
+              aria-label="Search knowledge base"
+              className="w-full bg-transparent text-[12.5px] text-[#0f172a] outline-none placeholder:text-[#94a3b8]"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Clear search"
+                className="text-[#94a3b8] hover:text-[#475569]"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Clean Table */}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] border-collapse text-left">
+            <thead>
+              <tr className="border-b border-[#eef1f6] text-[11.5px] font-medium uppercase tracking-[0.04em] text-[#94a3b8]">
+                <th className="py-3 pl-5 font-medium">Document</th>
+                <th className="py-3 font-medium">Type</th>
+                <th className="py-3 font-medium">Status</th>
+                <th className="py-3 font-medium">Chunks</th>
+                <th className="py-3 font-medium">Updated</th>
+                <th className="py-3 pr-5 text-right font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#f1f5f9]">
+              {filteredRows.map((item) => {
+                const tMeta = typeMeta[item.typeLabel]
+                const sMeta = statusMeta[item.status]
+                const Icon = tMeta.Icon
+                const isReindexing = reindexingId === item.id
+
+                return (
+                  <tr
+                    key={item.id}
+                    onClick={() => setSelectedDoc(item)}
+                    className="group cursor-pointer text-[13px] transition-colors hover:bg-[#f8fafc]"
+                  >
+                    <td className="py-3.5 pl-5 pr-4">
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={cn(
+                            "flex size-9 shrink-0 items-center justify-center rounded-[9px]",
+                            tMeta.iconBg,
+                          )}
+                        >
+                          <Icon className="size-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#0f172a] group-hover:text-[#2563eb]">
+                            {item.title}
+                          </p>
+                          <p className="truncate text-[12px] text-[#64748b]">
+                            {item.kbName} · {item.sizeKb} KB
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+
+                    <td className="py-3.5 pr-4">
+                      <span
+                        className={cn(
+                          "inline-flex rounded-full px-2.5 py-0.5 text-[11.5px] font-medium",
+                          tMeta.pill,
+                        )}
+                      >
+                        {item.typeLabel}
+                      </span>
+                    </td>
+
+                    <td className="py-3.5 pr-4">
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium",
+                          sMeta.pill,
+                        )}
+                      >
+                        <span className={cn("size-1.5 rounded-full", sMeta.dot)} />
+                        {item.status}
+                      </span>
+                    </td>
+
+                    <td className="py-3.5 pr-4 font-mono text-[12.5px] text-[#475569] tabular-nums">
+                      {item.chunks}
+                    </td>
+
+                    <td className="py-3.5 pr-4 text-[12.5px] text-[#64748b]">{item.updatedAt}</td>
+
+                    <td className="py-3.5 pr-5 text-right" onClick={(e) => e.stopPropagation()}>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          aria-label={`Actions for ${item.title}`}
+                          className="inline-flex size-8 items-center justify-center rounded-lg text-[#94a3b8] transition-colors hover:bg-[#eef2f7] hover:text-[#334155] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]/40"
+                        >
+                          <MoreHorizontal className="size-4" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={() => setSelectedDoc(item)}>
+                            Inspect details
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={isReindexing}
+                            onSelect={() => void handleReindex(item)}
+                          >
+                            {isReindexing ? "Re-indexing..." : "Re-index document"}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </td>
+                  </tr>
+                )
+              })}
+
+              {filteredRows.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center">
+                    <p className="text-[13.5px] font-medium text-[#475569]">
+                      {knowledge.loading
+                        ? "Loading knowledge base..."
+                        : items.length === 0
+                          ? "No documents yet"
+                          : "No documents match your filters"}
+                    </p>
+                    {!knowledge.loading && items.length === 0 && (
+                      <p className="mt-1 text-[12.5px] text-[#94a3b8]">
+                        Click “Add Content” to index your first document, FAQ, or web page.
+                      </p>
+                    )}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Clean Count Footer */}
+        <div className="flex items-center justify-between border-t border-[#eef1f6] bg-[#fafbfc] px-5 py-3 text-[12px] text-[#64748b]">
+          <span>
+            Showing {filteredRows.length} of {items.length}{" "}
+            {items.length === 1 ? "document" : "documents"}
+          </span>
+          {(typeFilter !== "all" || kbFilter !== "all" || query) && (
+            <button
+              type="button"
+              onClick={() => {
+                setTypeFilter("all")
+                setKbFilter("all")
+                setQuery("")
+              }}
+              className="font-medium text-[#2563eb] hover:underline"
+            >
+              Reset filters
+            </button>
           )}
         </div>
-      </Panel>
-    </motion.div>
-  )
-}
+      </motion.section>
 
-function AiUsageCard({ items }: { items: KbItem[] }) {
-  const chunks = items.reduce((total, item) => total + Number(item.chunks.replace(/,/g, "") || 0), 0)
-  const data = (items.length > 0 ? items.slice(0, 12).map((item) => Number(item.chunks.replace(/,/g, "") || 0)) : [0]).map(
-    (value, index) => ({ i: index, v: value }),
-  )
+      {/* Document Inspector Dialog */}
+      <Dialog open={selectedDoc !== null} onOpenChange={(open) => !open && setSelectedDoc(null)}>
+        <DialogContent
+          title={selectedDoc?.title ?? "Document details"}
+          description={selectedDoc ? `${selectedDoc.kbName} · ${selectedDoc.typeLabel}` : undefined}
+          className="max-w-md"
+        >
+          {selectedDoc && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#e8ebf1] bg-[#fafbfc] p-4 text-[12.5px]">
+                <div>
+                  <span className="block text-[#94a3b8]">Status</span>
+                  <span className="mt-1 inline-flex items-center gap-1.5 font-medium text-[#0f172a]">
+                    <span className={cn("size-1.5 rounded-full", statusMeta[selectedDoc.status].dot)} />
+                    {selectedDoc.status}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[#94a3b8]">Indexed Chunks</span>
+                  <span className="mt-1 block font-mono font-semibold text-[#0f172a]">
+                    {selectedDoc.chunks}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[#94a3b8]">Size</span>
+                  <span className="mt-1 block font-medium text-[#0f172a]">
+                    {selectedDoc.sizeKb} KB
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[#94a3b8]">Last Indexed</span>
+                  <span className="mt-1 block font-medium text-[#0f172a]">
+                    {selectedDoc.updatedAt}
+                  </span>
+                </div>
+              </div>
 
-  return (
-    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={motionDelay(3)}>
-      <Panel className="px-5 pb-5 pt-5">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[15.5px] font-semibold tracking-[-0.01em] text-[#0f172a]">AI Usage</h2>
-          <SelectMenu
-            value="This Month"
-            options={["This Month", "Last Month", "Last 90 Days"]}
-            onChange={() => undefined}
-            className="h-8 text-[12.5px]"
-          />
-        </div>
-        <div className="mt-4 flex items-end justify-between gap-3">
-          <div>
-            <p className="text-[12.5px] text-[#64748b]">Indexed chunks</p>
-            <p className="mt-1.5 text-[24px] font-bold leading-none tracking-[-0.02em] text-[#0f172a]">
-              {chunks.toLocaleString()}
-            </p>
-            <p className="mt-2 text-[12.5px] font-medium text-[#64748b]">
-              Across {items.length} document{items.length === 1 ? "" : "s"}
-            </p>
-          </div>
-          <div className="h-[56px] w-[120px] shrink-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={data} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
-                <defs>
-                  <linearGradient id="kb-usage" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="rgba(37,99,235,0.18)" />
-                    <stop offset="100%" stopColor="rgba(37,99,235,0)" />
-                  </linearGradient>
-                </defs>
-                <Area
-                  type="monotone"
-                  dataKey="v"
-                  stroke="#2563eb"
-                  strokeWidth={1.8}
-                  fill="url(#kb-usage)"
-                  animationDuration={900}
-                  dot={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </Panel>
-    </motion.div>
+              {selectedDoc.sourceUri && (
+                <div className="flex items-center gap-2 rounded-lg border border-[#e8ebf1] px-3 py-2 text-[12.5px] text-[#475569]">
+                  <Link2 className="size-3.5 shrink-0 text-[#94a3b8]" />
+                  <span className="truncate">{selectedDoc.sourceUri}</span>
+                </div>
+              )}
+
+              {selectedDoc.error && (
+                <div className="rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-[12.5px] text-[#b91c1c]">
+                  {selectedDoc.error}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleReindex(selectedDoc)}
+                  disabled={reindexingId === selectedDoc.id}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3.5 text-[13px] font-medium text-[#0f172a] transition-colors hover:bg-[#f8fafc] disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={cn("size-3.5", reindexingId === selectedDoc.id && "animate-spin")}
+                  />
+                  {reindexingId === selectedDoc.id ? "Re-indexing..." : "Re-index"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDoc(null)}
+                  className="inline-flex h-9 items-center rounded-lg bg-[#0f172a] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#1e293b]"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
   )
 }

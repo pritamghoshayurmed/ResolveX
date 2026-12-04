@@ -40,16 +40,21 @@ export const navGroups: NavGroup[] = [
     label: "Workspace",
     items: [
       { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
-      { label: "Conversations", to: "/conversations", icon: MessagesSquare, badge: 6 },
+      { label: "Conversations", to: "/conversations", icon: MessagesSquare },
       { label: "Calls (Voice AI)", to: "/calls", icon: Phone },
       { label: "Tickets", to: "/tickets", icon: Ticket },
+    ],
+  },
+  {
+    label: "Agent Builder",
+    items: [
+      { label: "AI Agents", to: "/ai-agents", icon: Puzzle },
     ],
   },
   {
     label: "Automation",
     items: [
       { label: "Knowledge Base", to: "/knowledge-base", icon: BookOpen },
-      { label: "AI Agents", to: "/ai-agents", icon: Puzzle },
       { label: "Integrations", to: "/integrations", icon: Plug },
     ],
   },
