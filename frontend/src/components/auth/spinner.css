@@ -1,0 +1,23 @@
+.dh-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border-radius: 999px;
+  border: 1.75px solid rgb(255 255 255 / 0.24);
+  border-top-color: #7c96ff;
+  border-right-color: #ffffff;
+  animation: dh-spin 0.72s linear infinite;
+}
+
+@keyframes dh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dh-spinner {
+    animation-duration: 1.6s;
+  }
+}

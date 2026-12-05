@@ -1,0 +1,417 @@
+.dh-signin {
+  position: relative;
+  min-height: 100dvh;
+  overflow-x: clip;
+  background-color: #f6f7fb;
+  color: #0f172a;
+}
+
+/* Top cobalt wash + halftone dot fade (no grid) */
+.dh-signin-dots-top {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 225px;
+  pointer-events: none;
+  background-image: radial-gradient(circle, #2a5bff 1.55px, transparent 1.95px);
+  background-size: 7px 7px;
+  background-position: top center;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgb(0 0 0 / 0.88) 34%, transparent 98%);
+  mask-image: linear-gradient(180deg, #000 0%, rgb(0 0 0 / 0.88) 34%, transparent 98%);
+}
+
+.dh-signin-dots-top::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    #2255ff 0%,
+    rgb(42 91 255 / 0.64) 24%,
+    rgb(72 117 255 / 0.14) 56%,
+    transparent 92%
+  );
+}
+
+/* Bottom mirrored cobalt wash + halftone dot fade */
+.dh-signin-dots-bottom {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 195px;
+  pointer-events: none;
+  background-image: radial-gradient(circle, #2a5bff 1.55px, transparent 1.95px);
+  background-size: 7px 7px;
+  background-position: bottom center;
+  -webkit-mask-image: linear-gradient(0deg, #000 0%, rgb(0 0 0 / 0.85) 32%, transparent 98%);
+  mask-image: linear-gradient(0deg, #000 0%, rgb(0 0 0 / 0.85) 32%, transparent 98%);
+}
+
+.dh-signin-dots-bottom::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    0deg,
+    #2255ff 0%,
+    rgb(42 91 255 / 0.56) 24%,
+    rgb(72 117 255 / 0.12) 56%,
+    transparent 92%
+  );
+}
+
+.dh-signin-frame {
+  position: relative;
+  z-index: 1;
+  min-height: 100dvh;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 22px 20px;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 28px;
+}
+
+@media (min-width: 640px) {
+  .dh-signin-frame {
+    padding: 26px 40px;
+  }
+}
+
+.dh-signin-frame > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.dh-signin-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.78);
+  background: rgb(255 255 255 / 0.92);
+  color: #0f172a;
+  text-decoration: none;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 4px 14px -4px rgb(15 23 42 / 0.14);
+  backdrop-filter: blur(12px);
+  transition: transform 150ms ease, box-shadow 180ms ease;
+}
+
+.dh-signin-brand-pill:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 8px 18px -6px rgb(37 87 255 / 0.24);
+}
+
+.dh-signin-header-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 6px 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.78);
+  background: rgb(255 255 255 / 0.92);
+  font-size: 12.5px;
+  color: #475569;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 4px 14px -4px rgb(15 23 42 / 0.14);
+  backdrop-filter: blur(12px);
+}
+
+.dh-signin-header-link {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 150ms ease;
+}
+
+.dh-signin-header-link:hover {
+  background: #2557ff;
+}
+
+.dh-signin-frame > main {
+  display: grid;
+  place-items: center;
+  padding: 8px 0;
+}
+
+.dh-signin-card {
+  width: 100%;
+  max-width: 432px;
+  padding: 32px 26px;
+  border-radius: 22px;
+  border: 1px solid rgb(15 23 42 / 0.08);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.98) 0%, rgb(247 249 254 / 0.96) 100%);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 1px 2px rgb(15 23 42 / 0.04),
+    0 26px 64px -26px rgb(37 87 255 / 0.2),
+    0 8px 20px -10px rgb(15 23 42 / 0.08);
+  backdrop-filter: blur(16px);
+}
+
+@media (min-width: 640px) {
+  .dh-signin-card {
+    padding: 36px 34px;
+  }
+}
+
+.dh-signin-label {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #2557ff;
+}
+
+.dh-signin-card h1 {
+  margin: 10px 0 0;
+  font-family: var(--font-display);
+  font-size: 31px;
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  color: #0f172a;
+}
+
+.dh-signin-sub {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #64748b;
+}
+
+.dh-signin-field {
+  display: block;
+}
+
+.dh-signin-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #334155;
+}
+
+.dh-signin-field-head button,
+.dh-signin-field-head a {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #2557ff;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.dh-signin-field-head button:hover,
+.dh-signin-field-head a:hover {
+  color: #1d4ed8;
+}
+
+.dh-signin-input {
+  height: 44px;
+  width: 100%;
+  border-radius: 11px;
+  border: 1px solid #dbe2ee;
+  background: #ffffff;
+  padding: 0 14px;
+  font-size: 13.5px;
+  color: #0f172a;
+  outline: none;
+  box-shadow: inset 0 1px 2px rgb(15 23 42 / 0.03);
+  transition: border-color 160ms ease, box-shadow 180ms ease;
+}
+
+.dh-signin-input::placeholder {
+  color: #94a3b8;
+}
+
+.dh-signin-input:hover {
+  border-color: #c2cde2;
+}
+
+.dh-signin-input:focus {
+  border-color: #2557ff;
+  box-shadow:
+    0 0 0 3px rgb(37 87 255 / 0.15),
+    0 1px 2px rgb(15 23 42 / 0.04);
+}
+
+.dh-signin-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(180deg, #4b74ff 0%, #2557ff 55%, #1d46e0 100%) padding-box,
+    linear-gradient(160deg, #ffffff 0%, #9db4ff 48%, #1e40af 100%) border-box;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.42),
+    inset 0 -1px 0 rgb(15 23 42 / 0.16),
+    0 10px 24px -8px rgb(37 87 255 / 0.52),
+    0 1px 3px rgb(15 23 42 / 0.12);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: filter 160ms ease, transform 150ms ease, box-shadow 180ms ease;
+}
+
+.dh-signin-primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5),
+    0 14px 30px -8px rgb(37 87 255 / 0.62),
+    0 2px 6px rgb(15 23 42 / 0.14);
+}
+
+.dh-signin-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.dh-signin-primary:disabled {
+  opacity: 0.78;
+  cursor: not-allowed;
+}
+
+.dh-signin-primary--done {
+  background:
+    linear-gradient(180deg, #22c55e 0%, #16a34a 100%) padding-box,
+    linear-gradient(160deg, #ffffff 0%, #86efac 60%, #15803d 100%) border-box;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    0 10px 24px -8px rgb(34 197 94 / 0.45);
+}
+
+.dh-signin-others {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.dh-signin-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 1px 2px rgb(15 23 42 / 0.04);
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.dh-signin-ghost:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  box-shadow: 0 4px 10px -4px rgb(15 23 42 / 0.1);
+}
+
+.dh-signin-ghost svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.dh-signin-more {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 4px 0 0;
+  background: transparent;
+  text-align: center;
+  font-size: 12.5px;
+  color: #64748b;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.dh-signin-more:hover {
+  color: #0f172a;
+}
+
+.dh-signin-footer-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 14px;
+  border: 1px solid rgb(255 255 255 / 0.78);
+  background: rgb(255 255 255 / 0.9);
+  padding: 11px 18px;
+  font-size: 12px;
+  color: #475569;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 4px 16px -4px rgb(15 23 42 / 0.12);
+  backdrop-filter: blur(12px);
+}
+
+@media (min-width: 640px) {
+  .dh-signin-footer-bar {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.dh-signin-footer-bar p {
+  margin: 0;
+}
+
+.dh-signin-footer-bar a,
+.dh-signin-footer-bar button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #0f172a;
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: rgb(37 87 255 / 0.4);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.dh-signin-footer-bar a:hover,
+.dh-signin-footer-bar button:hover {
+  color: #2557ff;
+}
