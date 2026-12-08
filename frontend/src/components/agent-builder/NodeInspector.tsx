@@ -253,12 +253,9 @@ export function NodeInspector({
               onChange={(e) => onChange({ modelId: e.target.value })}
               className="h-9.5 w-full rounded-lg border border-[#e2e8f0] bg-white px-3 text-[13px] text-[#0f172a] outline-none focus:border-[#2563eb]"
             >
-              <option value="anthropic.claude-3-5-sonnet">
-                Claude 3.5 Sonnet (Best reasoning)
-              </option>
-              <option value="anthropic.claude-3-5-haiku">
-                Claude 3.5 Haiku (Lowest latency)
-              </option>
+              <option value="claude-opus-5-5">Claude Opus 5.5 (Most capable)</option>
+              <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (Balanced)</option>
+              <option value="claude-haiku-5-5">Claude Haiku 5.5 (Lowest latency)</option>
             </select>
           </div>
 

@@ -11,16 +11,10 @@ export default defineConfig({
     },
   },
   server: {
+    // Everything goes through the API gateway (backend/services/gateway, port 8000).
     proxy: {
-      "/v1": {
-        target: "http://127.0.0.1:8000",
-        changeOrigin: false,
-      },
-      "/support": {
-        target: "http://127.0.0.1:8001",
-        changeOrigin: false,
-        rewrite: (path) => path.replace(/^\/support/, ""),
-      },
+      "/v1": { target: "http://127.0.0.1:8000", changeOrigin: false },
+      "/widget.js": { target: "http://127.0.0.1:8000", changeOrigin: false },
     },
   },
 })

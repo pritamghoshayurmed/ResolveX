@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom"
 import { LogoMark } from "@/components/layout/Sidebar"
 import { StatusIsland, type IslandState } from "@/components/auth/StatusIsland"
 import { useToast } from "@/components/ui/toast"
-import { useAuth, DEMO_CREDENTIALS } from "@/auth/AuthProvider"
+import { useAuth, DEMO_CREDENTIALS, SHOW_DEMO_LOGIN } from "@/auth/AuthProvider"
 import { errorMessage } from "@/lib/api"
 import "@/components/auth/sign-in.css"
 
@@ -31,8 +31,8 @@ export function Login() {
   const navigate = useNavigate()
   const location = useLocation()
 
-  const [email, setEmail] = useState<string>(DEMO_CREDENTIALS.email)
-  const [password, setPassword] = useState<string>(DEMO_CREDENTIALS.password)
+  const [email, setEmail] = useState<string>(SHOW_DEMO_LOGIN ? DEMO_CREDENTIALS.email : "")
+  const [password, setPassword] = useState<string>(SHOW_DEMO_LOGIN ? DEMO_CREDENTIALS.password : "")
   const [showPassword, setShowPassword] = useState(false)
   const [ssoOpen, setSsoOpen] = useState(false)
   const [ssoDomain, setSsoDomain] = useState("")
@@ -75,18 +75,9 @@ export function Login() {
     setIslandState("busy")
 
     try {
-      const normalizedEmail = email.trim().toLowerCase()
-      await wait(650)
-
-      if (
-        normalizedEmail === DEMO_CREDENTIALS.email &&
-        password === DEMO_CREDENTIALS.password
-      ) {
-        setIslandState("done")
-        await wait(420)
-      }
-
       const session = await login({ email: email.trim(), password })
+      setIslandState("done")
+      await wait(420)
       const firstName = session.user.full_name.trim().split(/\s+/)[0] || "there"
       toast({
         title: `Welcome back, ${firstName}!`,
@@ -102,8 +93,8 @@ export function Login() {
 
   const handleOAuthDemo = (provider: "Google" | "GitHub") => {
     toast({
-      title: `${provider} SSO in demo mode`,
-      description: `Use ${DEMO_CREDENTIALS.email} / ${DEMO_CREDENTIALS.password} to sign in locally.`,
+      title: `${provider} sign-in is not available yet`,
+      description: "Sign in with your email and password.",
     })
   }
 
@@ -116,8 +107,8 @@ export function Login() {
       return
     }
     toast({
-      title: "SAML SSO discovery",
-      description: `Local preview uses email credentials (${DEMO_CREDENTIALS.email}).`,
+      title: "SAML SSO is not configured for this workspace",
+      description: "Sign in with your email and password.",
     })
   }
 
@@ -153,8 +144,8 @@ export function Login() {
               busy="Signing in..."
               done="Workspace unlocked"
               time={650}
-              onClick={islandState === "rest" ? fillDemoCredentials : undefined}
-              title="Click to fill demo workspace credentials"
+              onClick={SHOW_DEMO_LOGIN && islandState === "rest" ? fillDemoCredentials : undefined}
+              title={SHOW_DEMO_LOGIN ? "Click to fill demo workspace credentials" : undefined}
             />
           </div>
 
@@ -184,7 +175,7 @@ export function Login() {
                   busy="Signing in"
                   done="Signed in"
                   time={650}
-                  onClick={islandState === "rest" ? fillDemoCredentials : undefined}
+                  onClick={SHOW_DEMO_LOGIN && islandState === "rest" ? fillDemoCredentials : undefined}
                 />
               </div>
             </div>
@@ -199,7 +190,8 @@ export function Login() {
               <p className="dh-signin-sub">Sign in to your workspace to continue.</p>
             </div>
 
-            {/* Compact Demo Credentials Hint */}
+            {/* Compact Demo Credentials Hint (development builds only) */}
+            {SHOW_DEMO_LOGIN && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2557ff]/18 bg-[#eff4ff] px-3.5 py-2.5 text-[11.5px] text-[#334155]">
               <div className="min-w-0">
                 <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#2557ff]">
@@ -217,6 +209,7 @@ export function Login() {
                 Autofill
               </button>
             </div>
+            )}
 
             {error && (
               <div
@@ -250,8 +243,10 @@ export function Login() {
                   type="button"
                   onClick={() =>
                     toast({
-                      title: "Demo password reset",
-                      description: `Use password "${DEMO_CREDENTIALS.password}" for the demo account.`,
+                      title: "Password reset",
+                      description: SHOW_DEMO_LOGIN
+                        ? `Self-service reset is not available yet. The demo account password is "${DEMO_CREDENTIALS.password}".`
+                        : "Self-service reset is not available yet. Ask your workspace admin for help.",
                     })
                   }
                 >

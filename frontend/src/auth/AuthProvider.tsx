@@ -2,25 +2,34 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react"
+import * as api from "@/lib/api"
 import type {
   ApiOrganization,
   ApiRoleSummary,
   ApiUser,
   ApiWorkspace,
+  MeResponse,
 } from "@/lib/api-types"
+import { refreshSession, setUnauthorizedHandler } from "@/lib/http"
 
 type AuthStatus = "loading" | "authenticated" | "anonymous"
 
+/**
+ * Local development convenience: the login page offers these credentials only in dev builds.
+ * Seed the account once with `npm run seed:demo` (or sign up with these values).
+ */
 export const DEMO_CREDENTIALS = {
   email: "demo@resolvex.ai",
   password: "demo1234",
 } as const
 
-const DEMO_STORAGE_KEY = "rx_demo_session"
+export const SHOW_DEMO_LOGIN =
+  import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_LOGIN === "true"
 
 export interface Session {
   user: ApiUser
@@ -44,49 +53,6 @@ interface AuthContextValue extends Session {
   switchOrg: (orgId: string) => Promise<void>
   reload: () => Promise<void>
   can: (permission: string) => boolean
-}
-
-const DEMO_ORGANIZATIONS: ApiOrganization[] = [
-  {
-    id: "resolvex",
-    name: "ResolveX",
-    slug: "resolvex",
-    industry: "AI Customer Support",
-    plan: "enterprise",
-    plan_status: "active",
-    trial_ends_at: null,
-  },
-  {
-    id: "acme-robotics",
-    name: "Acme Robotics",
-    slug: "acme-robotics",
-    industry: "Robotics",
-    plan: "growth",
-    plan_status: "active",
-    trial_ends_at: null,
-  },
-]
-
-const DEMO_WORKSPACES: ApiWorkspace[] = DEMO_ORGANIZATIONS.map((organization, index) => ({
-  organization,
-  membership_id: `demo-member-${index + 1}`,
-  role: index === 0 ? "Owner" : "Admin",
-  role_id: index === 0 ? "role-owner" : "role-admin",
-}))
-
-const DEMO_SESSION: Session = {
-  user: {
-    id: "demo-user-1",
-    full_name: "Pritam Ghosh",
-    email: DEMO_CREDENTIALS.email,
-    avatar_url: null,
-    email_verified: true,
-    status: "active",
-  },
-  organization: DEMO_ORGANIZATIONS[0],
-  role: { id: "role-owner", key: "owner", name: "Owner", rank: 100 },
-  permissions: ["*"],
-  workspaces: DEMO_WORKSPACES,
 }
 
 const EMPTY_SESSION: Session = {
@@ -114,60 +80,80 @@ const EMPTY_SESSION: Session = {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
-function readStoredSession(): Session | null {
-  if (typeof window === "undefined") return null
-  try {
-    const raw = window.localStorage.getItem(DEMO_STORAGE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as Session
-    if (
-      parsed.organization?.id === "woodmaster-cnc" ||
-      parsed.organization?.name === "Woodmaster CNC"
-    ) {
-      const migrated: Session = {
-        ...parsed,
-        organization: DEMO_ORGANIZATIONS[0],
-        workspaces: DEMO_WORKSPACES,
-      }
-      writeStoredSession(migrated)
-      return migrated
-    }
-    return parsed
-  } catch {
-    return null
+function fromMe(me: MeResponse): Session {
+  return {
+    user: me.user,
+    organization: me.active_organization,
+    role: me.role,
+    permissions: me.permissions,
+    workspaces: me.workspaces,
   }
 }
 
-function writeStoredSession(session: Session | null): void {
-  if (typeof window === "undefined") return
-  try {
-    if (session) {
-      window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(session))
-    } else {
-      window.localStorage.removeItem(DEMO_STORAGE_KEY)
-    }
-  } catch {
-    // Ignore storage errors in restricted environments.
+/** Mirrors the backend rule: "*" grants everything and "x:manage" implies "x:read". */
+export function hasPermission(granted: string[], required: string): boolean {
+  if (granted.includes("*") || granted.includes(required)) return true
+  if (required.endsWith(":read")) {
+    return granted.includes(required.slice(0, -":read".length) + ":manage")
   }
+  return false
+}
+
+// Shared across React StrictMode's double-mount so the refresh cookie is rotated only once.
+let bootstrap: Promise<Session | null> | null = null
+
+function restoreSession(): Promise<Session | null> {
+  if (!bootstrap) {
+    bootstrap = refreshSession()
+      .then(() => api.me())
+      .then(fromMe)
+      .catch(() => null)
+      .finally(() => {
+        // Allow a fresh attempt after an explicit logout/login cycle.
+        setTimeout(() => {
+          bootstrap = null
+        }, 0)
+      })
+  }
+  return bootstrap
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [initial] = useState<Session | null>(() => readStoredSession())
-  const [status, setStatus] = useState<AuthStatus>(initial ? "authenticated" : "anonymous")
-  const [session, setSession] = useState<Session>(initial ?? EMPTY_SESSION)
+  const [status, setStatus] = useState<AuthStatus>("loading")
+  const [session, setSession] = useState<Session>(EMPTY_SESSION)
 
-  const login = useCallback(async (input: { email: string; password: string }) => {
-    const email = input.email.trim().toLowerCase()
-    if (email !== DEMO_CREDENTIALS.email || input.password !== DEMO_CREDENTIALS.password) {
-      throw new Error(
-        `Invalid credentials. Use ${DEMO_CREDENTIALS.email} / ${DEMO_CREDENTIALS.password}.`,
-      )
-    }
-    writeStoredSession(DEMO_SESSION)
-    setSession(DEMO_SESSION)
+  const applySession = useCallback((next: Session) => {
+    setSession(next)
     setStatus("authenticated")
-    return DEMO_SESSION
+    return next
   }, [])
+
+  const clearSession = useCallback(() => {
+    setSession(EMPTY_SESSION)
+    setStatus("anonymous")
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    restoreSession().then((restored) => {
+      if (cancelled) return
+      if (restored) applySession(restored)
+      else clearSession()
+    })
+    setUnauthorizedHandler(() => clearSession())
+    return () => {
+      cancelled = true
+      setUnauthorizedHandler(null)
+    }
+  }, [applySession, clearSession])
+
+  const login = useCallback(
+    async (input: { email: string; password: string }) => {
+      await api.login({ email: input.email.trim(), password: input.password })
+      return applySession(fromMe(await api.me()))
+    },
+    [applySession],
+  )
 
   const signup = useCallback(
     async (input: {
@@ -177,70 +163,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       organization_name: string
       industry?: string
     }) => {
-      const slug =
-        input.organization_name
-          .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "") || "demo-workspace"
-      const organization: ApiOrganization = {
-        ...DEMO_ORGANIZATIONS[0],
-        id: slug,
-        name: input.organization_name.trim() || DEMO_ORGANIZATIONS[0].name,
-        slug,
-        industry: input.industry ?? "Technology",
-      }
-      const next: Session = {
-        ...DEMO_SESSION,
-        user: {
-          ...DEMO_SESSION.user,
-          full_name: input.full_name.trim() || DEMO_SESSION.user.full_name,
-          email: input.email.trim() || DEMO_CREDENTIALS.email,
-        },
-        organization,
-        workspaces: [
-          {
-            organization,
-            membership_id: "demo-member-1",
-            role: "Owner",
-            role_id: "role-owner",
-          },
-        ],
-      }
-      writeStoredSession(next)
-      setSession(next)
-      setStatus("authenticated")
-      return next
+      await api.signup({
+        ...input,
+        full_name: input.full_name.trim(),
+        email: input.email.trim(),
+        organization_name: input.organization_name.trim(),
+      })
+      return applySession(fromMe(await api.me()))
     },
-    [],
+    [applySession],
   )
 
   const logout = useCallback(async () => {
-    writeStoredSession(null)
-    setSession(EMPTY_SESSION)
-    setStatus("anonymous")
-  }, [])
+    try {
+      await api.logout()
+    } finally {
+      clearSession()
+    }
+  }, [clearSession])
 
-  const switchOrg = useCallback(async (orgId: string) => {
-    setSession((current) => {
-      const target = current.workspaces.find((workspace) => workspace.organization.id === orgId)
-      if (!target) return current
-      const next: Session = {
-        ...current,
-        organization: target.organization,
-      }
-      writeStoredSession(next)
-      return next
-    })
-  }, [])
+  const switchOrg = useCallback(
+    async (orgId: string) => {
+      await api.switchOrganization(orgId)
+      applySession(fromMe(await api.me()))
+    },
+    [applySession],
+  )
 
   const reload = useCallback(async () => {
-    const stored = readStoredSession()
-    if (stored) setSession(stored)
-  }, [])
+    applySession(fromMe(await api.me()))
+  }, [applySession])
 
-  // Backend authorization is removed; allow all UI actions in demo mode.
-  const can = useCallback((_permission: string) => true, [])
+  const can = useCallback(
+    (permission: string) => hasPermission(session.permissions, permission),
+    [session.permissions],
+  )
 
   const value = useMemo<AuthContextValue>(
     () => ({
