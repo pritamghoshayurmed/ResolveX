@@ -1,0 +1,38 @@
+server:
+  port: ${PORT:8104}
+
+spring:
+  application:
+    name: conversation-service
+  config:
+    import: classpath:resolvex-defaults.yml
+  kafka:
+    consumer:
+      group-id: conversation-service
+  mvc:
+    async:
+      request-timeout: 1800000
+
+resolvex:
+  db:
+    name: ${DB_NAME:resolvex_conversation}
+  security:
+    public-paths:
+      - /v1/public/**
+      - /widget.js
+  conversation:
+    # anthropic (Claude API, needs ANTHROPIC_API_KEY), bedrock (Claude on Amazon Bedrock via the Mantle
+    # endpoint, AWS credentials), offline (extractive answers from the knowledge base, no LLM), or auto
+    # (anthropic when ANTHROPIC_API_KEY is set, otherwise offline).
+    llm-provider: ${LLM_PROVIDER:auto}
+    default-model: ${LLM_DEFAULT_MODEL:claude-opus-5-5}
+    # low | medium | high | xhigh | max
+    effort: ${LLM_EFFORT:medium}
+    max-tool-iterations: ${LLM_MAX_TOOL_ITERATIONS:4}
+    history-messages: ${CHAT_HISTORY_MESSAGES:20}
+    # HS256 secret for widget session tokens (at least 32 characters).
+    widget-session-secret: ${WIDGET_SESSION_SECRET:dev-widget-session-secret-change-me-0123456789}
+    widget-session-ttl: ${WIDGET_SESSION_TTL:1h}
+    public-base-url: ${PUBLIC_API_BASE_URL:http://localhost:8000}
+    messages-per-minute: ${WIDGET_MESSAGES_PER_MINUTE:20}
+    sessions-per-minute: ${WIDGET_SESSIONS_PER_MINUTE:30}

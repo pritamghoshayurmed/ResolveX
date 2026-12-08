@@ -1,0 +1,27 @@
+server:
+  port: ${PORT:8105}
+
+spring:
+  application:
+    name: voice-service
+  config:
+    import: classpath:resolvex-defaults.yml
+  kafka:
+    consumer:
+      group-id: voice-service
+
+resolvex:
+  db:
+    name: ${DB_NAME:resolvex_voice}
+  security:
+    public-paths:
+      - /v1/voice/webhooks/livekit
+  voice:
+    # Defaults match `livekit-server --dev`.
+    livekit-url: ${LIVEKIT_URL:ws://localhost:7880}
+    livekit-api-key: ${LIVEKIT_API_KEY:devkey}
+    livekit-api-secret: ${LIVEKIT_API_SECRET:secret}
+    # Name the voice worker registers with; rooms are dispatched to it explicitly.
+    agent-name: ${LIVEKIT_AGENT_NAME:resolvex-voice}
+    sip-outbound-trunk-id: ${LIVEKIT_SIP_OUTBOUND_TRUNK_ID:}
+    test-session-ttl: ${VOICE_TEST_SESSION_TTL:15m}

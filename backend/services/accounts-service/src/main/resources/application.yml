@@ -1,0 +1,33 @@
+server:
+  port: ${PORT:8101}
+
+spring:
+  application:
+    name: accounts-service
+  config:
+    import: classpath:resolvex-defaults.yml
+  kafka:
+    consumer:
+      group-id: accounts-service
+
+resolvex:
+  db:
+    name: ${DB_NAME:resolvex_accounts}
+  security:
+    public-paths:
+      - /v1/auth/signup
+      - /v1/auth/login
+      - /v1/auth/refresh
+      - /v1/auth/logout
+      - /.well-known/jwks.json
+  accounts:
+    # PKCS#8 PEM RSA private key used to sign access tokens. Generated on first start when missing.
+    jwt-private-key-path: ${JWT_PRIVATE_KEY_PATH:./.keys/jwt-private.pem}
+    jwt-generate-if-missing: ${JWT_GENERATE_IF_MISSING:true}
+    jwt-issuer: ${JWT_ISSUER:https://auth.resolvex.app}
+    access-token-ttl: ${ACCESS_TOKEN_TTL:15m}
+    refresh-token-ttl: ${REFRESH_TOKEN_TTL:30d}
+    refresh-cookie-secure: ${REFRESH_COOKIE_SECURE:false}
+    app-base-url: ${APP_BASE_URL:http://localhost:5173}
+    invitation-ttl: ${INVITATION_TTL:7d}
+    trial-days: ${TRIAL_DAYS:14}

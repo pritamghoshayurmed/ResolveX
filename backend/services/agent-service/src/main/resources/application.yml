@@ -1,0 +1,15 @@
+server:
+  port: ${PORT:8102}
+
+spring:
+  application:
+    name: agent-service
+  config:
+    import: classpath:resolvex-defaults.yml
+  kafka:
+    consumer:
+      group-id: agent-service
+
+resolvex:
+  db:
+    name: ${DB_NAME:resolvex_agent}

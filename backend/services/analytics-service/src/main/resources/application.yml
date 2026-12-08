@@ -1,0 +1,15 @@
+server:
+  port: ${PORT:8106}
+
+spring:
+  application:
+    name: analytics-service
+  config:
+    import: classpath:resolvex-defaults.yml
+  kafka:
+    consumer:
+      group-id: analytics-service
+
+resolvex:
+  db:
+    name: ${DB_NAME:resolvex_analytics}

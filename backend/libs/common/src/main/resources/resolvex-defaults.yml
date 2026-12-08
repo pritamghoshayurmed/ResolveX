@@ -1,0 +1,69 @@
+# Shared defaults imported by every servlet service via `spring.config.import: classpath:resolvex-defaults.yml`.
+# Environment variables override everything here.
+spring:
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${resolvex.db.name}
+    username: ${DB_USER:resolvex}
+    password: ${DB_PASSWORD:resolvex}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  flyway:
+    # Services append extra locations via resolvex.flyway.extra-locations (imported defaults win over service yml).
+    locations: classpath:db/common,classpath:db/migration${resolvex.flyway.extra-locations:}
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    default-property-inclusion: always
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${ACCOUNTS_JWKS_URI:http://localhost:8101/.well-known/jwks.json}
+
+resolvex:
+  security:
+    internal-token: ${INTERNAL_SERVICE_TOKEN:dev-internal-token-change-me}
+  kafka:
+    partitions: ${KAFKA_PARTITIONS:3}
+    replication-factor: ${KAFKA_REPLICATION_FACTOR:1}
+  services:
+    accounts-url: ${ACCOUNTS_SERVICE_URL:http://localhost:8101}
+    agent-url: ${AGENT_SERVICE_URL:http://localhost:8102}
+    knowledge-url: ${KNOWLEDGE_SERVICE_URL:http://localhost:8103}
+    conversation-url: ${CONVERSATION_SERVICE_URL:http://localhost:8104}
+    voice-url: ${VOICE_SERVICE_URL:http://localhost:8105}
+    analytics-url: ${ANALYTICS_SERVICE_URL:http://localhost:8106}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name},%X{requestId:-}]"

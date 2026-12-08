@@ -1,0 +1,37 @@
+server:
+  port: ${PORT:8103}
+
+spring:
+  application:
+    name: knowledge-service
+  config:
+    import: classpath:resolvex-defaults.yml
+  kafka:
+    consumer:
+      group-id: knowledge-service
+      # Ingestion of one document can take a while (URL fetch + embeddings).
+      max-poll-records: 5
+      properties:
+        max.poll.interval.ms: 300000
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
+
+resolvex:
+  db:
+    name: ${DB_NAME:resolvex_knowledge}
+  flyway:
+    extra-locations: ",classpath:db/vector/${VECTOR_STORE:pgvector}"
+  knowledge:
+    # pgvector (HNSW, production) or array (portable exact scan, local development)
+    vector-store: ${VECTOR_STORE:pgvector}
+    # bedrock (Amazon Titan Text Embeddings V2) or local (deterministic hashing embeddings, no credentials)
+    embedding-provider: ${EMBEDDING_PROVIDER:local}
+    bedrock-embedding-model: ${BEDROCK_EMBEDDING_MODEL_ID:amazon.titan-embed-text-v2:0}
+    aws-region: ${AWS_REGION:us-east-1}
+    chunk-size: ${KB_CHUNK_SIZE:1200}
+    chunk-overlap: ${KB_CHUNK_OVERLAP:150}
+    max-document-chars: ${KB_MAX_DOCUMENT_CHARS:2000000}
+    # Comma-separated hosts URL ingestion may fetch from; empty = any public host.
+    url-allowlist: ${KB_URL_ALLOWLIST:}

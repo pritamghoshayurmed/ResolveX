@@ -1,0 +1,12 @@
+# Local LiveKit server (docker compose --profile voice). Keys match voice-service defaults.
+port: 7880
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+keys:
+  devkey: secret
+webhook:
+  api_key: devkey
+  urls:
+    - http://voice-service:8105/v1/voice/webhooks/livekit
