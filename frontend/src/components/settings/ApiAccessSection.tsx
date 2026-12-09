@@ -146,15 +146,16 @@ export function ApiAccessSection({ createKeySignal, canManage }: { createKeySign
                 <KeyRound className="size-4" strokeWidth={2} />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-semibold text-[#0f172a]">{k.name}</span>
-                <span className="mt-0.5 block truncate font-mono text-[11.5px] text-[#64748b]">{k.masked_key}</span>
-              </span>
-              <span className="hidden text-[11.5px] text-[#94a3b8] sm:block">
-                Created {formatDate(k.rotated_at ?? k.created_at)}
-                {k.created_by_name ? ` by ${k.created_by_name}` : ""}
-              </span>
-              <span className="hidden text-[11.5px] text-[#94a3b8] md:block">
-                {k.last_used_at ? `Used ${formatTimestamp(k.last_used_at)}` : "Never used"}
+                <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="truncate text-[13px] font-semibold text-[#0f172a]">{k.name}</span>
+                  <span className="shrink-0 font-mono text-[11.5px] text-[#64748b]">{k.masked_key}</span>
+                </span>
+                <span className="mt-0.5 block truncate text-[11.5px] text-[#94a3b8]">
+                  {k.rotated_at ? "Rotated" : "Created"} {formatDate(k.rotated_at ?? k.created_at)}
+                  {k.created_by_name ? ` by ${k.created_by_name}` : ""}
+                  {" · "}
+                  {k.last_used_at ? `last used ${formatTimestamp(k.last_used_at)}` : "never used"}
+                </span>
               </span>
               <Badge tone={k.status === "active" ? "green" : "red"} dot>
                 {k.status === "active" ? "Active" : "Revoked"}

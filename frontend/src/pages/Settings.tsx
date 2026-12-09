@@ -315,6 +315,7 @@ export function Settings() {
   const [permissionCatalog, setPermissionCatalog] = useState<Permission[]>([])
   const [activeSessions, setActiveSessions] = useState<number | null>(null)
   const [createKeySignal, setCreateKeySignal] = useState(0)
+  const { exporting, exportData } = useWorkspaceExport()
 
   useEffect(() => {
     const requested = searchParams.get("section")
@@ -618,7 +619,12 @@ export function Settings() {
                           W
                         </span>
                         <div>
-                          <button className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc]">
+                          <button
+                            type="button"
+                            disabled
+                            title="Logo upload isn't available yet"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
                             <Upload className="size-3.5 text-[#64748b]" />
                             Change Logo
                           </button>
@@ -827,7 +833,12 @@ export function Settings() {
                       W
                     </span>
                     <div>
-                      <button className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc]">
+                      <button
+                        type="button"
+                        disabled
+                        title="Logo upload isn't available yet"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
                         <Upload className="size-3.5 text-[#64748b]" />
                         Change Logo
                       </button>
@@ -1452,10 +1463,19 @@ export function Settings() {
                       icon={Download}
                       iconCls="bg-[#dbeafe] text-[#2563eb]"
                       title="Export workspace data"
-                      sub="Download conversations, tickets and contacts as a ZIP"
+                      sub="Download conversations, tickets and settings as JSON"
                     >
-                      <button className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc]">
-                        <Download className="size-3.5 text-[#64748b]" />
+                      <button
+                        type="button"
+                        onClick={() => void exportData()}
+                        disabled={exporting}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc] disabled:opacity-60"
+                      >
+                        {exporting ? (
+                          <Loader2 className="size-3.5 animate-spin text-[#64748b]" />
+                        ) : (
+                          <Download className="size-3.5 text-[#64748b]" />
+                        )}
                         Export Now
                       </button>
                     </SettingRow>
@@ -1716,7 +1736,12 @@ export function Settings() {
                           data. This action cannot be undone.
                         </p>
                       </div>
-                      <button className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-[#dc2626] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#b91c1c]">
+                      <button
+                        type="button"
+                        disabled
+                        title="Deleting a workspace isn't available yet"
+                        className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-[#dc2626] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#b91c1c] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
                         <Trash2 className="size-4" />
                         Delete Workspace
                       </button>
@@ -1827,7 +1852,12 @@ function ProfileCard() {
           <h2 className="text-[15.5px] font-semibold tracking-[-0.01em] text-[#0f172a]">
             Your Profile
           </h2>
-          <button className="rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-[12px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc]">
+          <button
+            type="button"
+            disabled
+            title="Profile editing isn't available yet"
+            className="rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-[12px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc] disabled:cursor-not-allowed disabled:opacity-50"
+          >
             Edit
           </button>
         </div>
@@ -1868,7 +1898,12 @@ function ProfileCard() {
                 <span className="size-1.5 rounded-full bg-[#cbd5e1]" />
                 Not enabled
               </span>
-              <button className="rounded-lg bg-[#eff6ff] px-3 py-1.5 text-[12px] font-medium text-[#2563eb] transition-colors hover:bg-[#dbeafe]">
+              <button
+                type="button"
+                disabled
+                title="Two-factor authentication isn't available yet"
+                className="rounded-lg bg-[#eff6ff] px-3 py-1.5 text-[12px] font-medium text-[#2563eb] transition-colors hover:bg-[#dbeafe] disabled:cursor-not-allowed disabled:opacity-50"
+              >
                 Manage
               </button>
             </span>
@@ -1921,7 +1956,12 @@ function PlanCard() {
           <h2 className="text-[15.5px] font-semibold tracking-[-0.01em] text-[#0f172a]">
             Plan Information
           </h2>
-          <button className="rounded-lg bg-[#eff6ff] px-3 py-1.5 text-[12px] font-medium text-[#2563eb] transition-colors hover:bg-[#dbeafe]">
+          <button
+            type="button"
+            disabled
+            title="Billing isn't connected yet"
+            className="rounded-lg bg-[#eff6ff] px-3 py-1.5 text-[12px] font-medium text-[#2563eb] transition-colors hover:bg-[#dbeafe] disabled:cursor-not-allowed disabled:opacity-50"
+          >
             Manage Plan
           </button>
         </div>
@@ -1950,7 +1990,12 @@ function PlanCard() {
           ))}
         </ul>
 
-        <button className="mt-4 flex h-10 w-full items-center justify-between rounded-lg border border-[#e2e8f0] bg-white px-3.5 text-[13px] font-medium text-[#0f172a] shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition-colors hover:bg-[#f8fafc]">
+        <button
+          type="button"
+          disabled
+          title="Billing isn't connected yet"
+          className="mt-4 flex h-10 w-full items-center justify-between rounded-lg border border-[#e2e8f0] bg-white px-3.5 text-[13px] font-medium text-[#0f172a] shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition-colors hover:bg-[#f8fafc] disabled:cursor-not-allowed disabled:opacity-50"
+        >
           View Billing &amp; Usage
           <ChevronRight className="size-4 text-[#94a3b8]" />
         </button>
@@ -1980,8 +2025,8 @@ async function collectPages<T>(
   return rows
 }
 
-function QuickActionsCard() {
-  const navigate = useNavigate()
+/** Downloads the workspace's conversations, tickets and settings as one JSON file. */
+function useWorkspaceExport() {
   const { toast } = useToast()
   const { organization, can } = useAuth()
   const [exporting, setExporting] = useState(false)
@@ -2022,6 +2067,13 @@ function QuickActionsCard() {
       setExporting(false)
     }
   }
+
+  return { exporting, exportData }
+}
+
+function QuickActionsCard() {
+  const navigate = useNavigate()
+  const { exporting, exportData } = useWorkspaceExport()
 
   const actions: Record<QuickAction["icon"], { run?: () => void; note?: string }> = {
     export: { run: () => void exportData(), note: exporting ? "Preparing download…" : "Conversations, tickets and settings as JSON" },

@@ -32,7 +32,9 @@ public class ConversationStore {
         }
     }
 
-    public record ConversationFilter(String status, String channel, String query, UUID assignedUserId) {
+    /** {@code activeWithinDays}: only conversations with activity in the last N days; null for any time. */
+    public record ConversationFilter(String status, String channel, String query, UUID assignedUserId,
+                                     Integer activeWithinDays) {
     }
 
     private static final String LIST_FROM =
@@ -134,6 +136,10 @@ public class ConversationStore {
         if (f.assignedUserId() != null) {
             sql.append(" and c.assigned_user_id = ?");
             params.add(f.assignedUserId());
+        }
+        if (f.activeWithinDays() != null) {
+            sql.append(" and c.last_message_at >= now() - make_interval(days => ?)");
+            params.add(f.activeWithinDays());
         }
         if (f.query() != null && !f.query().isBlank()) {
             sql.append(" and (c.subject ilike ? or ct.name ilike ? or ct.email ilike ?"

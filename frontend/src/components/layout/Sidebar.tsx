@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { Link, NavLink, useNavigate } from "react-router-dom"
 import {
   ArrowUpRight,
@@ -21,6 +22,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown"
+import { getPlan } from "@/lib/api"
+import type { PlanInfo } from "@/lib/api-types"
+import { getConversationStats } from "@/lib/support-api"
 import { cn, getInitials } from "@/lib/utils"
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher"
 
@@ -64,6 +68,35 @@ export const navGroups: NavGroup[] = [
 
 export const navItems = navGroups.flatMap((group) => group.items)
 
+/** Conversations started since the 1st of this month, and seat usage from the plan. */
+function useWorkspaceUsage() {
+  const { organization, can } = useAuth()
+  const canReadConversations = can("conversations:read")
+  const [conversations, setConversations] = useState<number | null>(null)
+  const [plan, setPlan] = useState<PlanInfo | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getPlan()
+      .then((result) => !controller.signal.aborted && setPlan(result))
+      .catch(() => undefined)
+    if (canReadConversations) {
+      const now = new Date()
+      const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`
+      getConversationStats(now.getDate() + 1, controller.signal)
+        .then((stats) => {
+          setConversations(
+            stats.daily.filter((d) => d.date >= monthStart).reduce((total, d) => total + d.conversations, 0),
+          )
+        })
+        .catch(() => undefined)
+    }
+    return () => controller.abort()
+  }, [organization.id, canReadConversations])
+
+  return { conversations, plan }
+}
+
 export function Sidebar({
   onNavigate,
   collapsed = false,
@@ -74,6 +107,10 @@ export function Sidebar({
   onToggleCollapse?: () => void
 }) {
   const { user, logout } = useAuth()
+  const usage = useWorkspaceUsage()
+  const seatsLimit = usage.plan?.seats_limit ?? null
+  const seatsUsed = usage.plan?.seats_used ?? 0
+  const seatsPct = seatsLimit ? Math.min(100, Math.round((seatsUsed / seatsLimit) * 100)) : 0
   const navigate = useNavigate()
   const initials = getInitials(user.full_name || "User")
 
@@ -173,15 +210,36 @@ export function Sidebar({
         {!collapsed && (
           <div className="rounded-[12px] border border-[#e5e7eb] bg-white p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
             <p className="text-[11.5px] text-[#6b7280]">Conversations this month</p>
-            <p className="mt-0.5 text-[13px] tabular-nums">
-              <span className="font-semibold text-[#0f172a]">1,284</span>{" "}
-              <span className="text-[#6b7280]">of 2,000</span>
+            <p className="mt-0.5 text-[13px] font-semibold tabular-nums text-[#0f172a]">
+              {usage.conversations === null ? "–" : usage.conversations.toLocaleString()}
             </p>
-            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#e5e7eb]">
-              <div className="h-full w-[64%] rounded-full bg-[#2563eb]" />
-            </div>
+            {usage.plan && (
+              <>
+                <p className="mt-2 flex items-center justify-between text-[11.5px] text-[#6b7280]">
+                  <span>Seats</span>
+                  <span className="tabular-nums">
+                    {seatsUsed} of {seatsLimit ?? "unlimited"}
+                  </span>
+                </p>
+                {seatsLimit !== null && (
+                  <div
+                    className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#e5e7eb]"
+                    role="progressbar"
+                    aria-label="Seats used"
+                    aria-valuemin={0}
+                    aria-valuemax={seatsLimit}
+                    aria-valuenow={seatsUsed}
+                  >
+                    <div
+                      className={cn("h-full rounded-full", seatsPct >= 90 ? "bg-[#f97316]" : "bg-[#2563eb]")}
+                      style={{ width: `${seatsPct}%` }}
+                    />
+                  </div>
+                )}
+              </>
+            )}
             <Link
-              to="/chat-agent"
+              to="/dashboard"
               onClick={onNavigate}
               className="mt-2.5 inline-flex items-center gap-1 text-[12px] font-medium text-[#0f172a] transition-colors hover:text-[#2563eb]"
             >

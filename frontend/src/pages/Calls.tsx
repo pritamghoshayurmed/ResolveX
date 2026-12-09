@@ -5,7 +5,6 @@ import {
   ArrowUp,
   Bot,
   Check,
-  CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -13,8 +12,6 @@ import {
   Copy,
   Gauge,
   Headphones,
-  ListFilter,
-  MoreVertical,
   Pause,
   Phone,
   Play,
@@ -107,13 +104,14 @@ function relativeCallTime(value: string) {
   return `${Math.floor(minutes / 1440)} d ago`
 }
 
-function toCallRecord(call: SupportCall): CallRecord {
+function toCallRecord(call: SupportCall): CallRecord & { direction: "Inbound" | "Outbound" } {
   const outcome = callOutcome(call)
   const phone = call.from_number ?? call.to_number ?? "Unknown number"
   return {
     id: call.id,
     customerName: call.from_number ? `Caller ${call.from_number.slice(-4)}` : "Unknown caller",
     company: call.direction === "outbound" ? "Outbound call" : "Inbound call",
+    direction: call.direction === "outbound" ? "Outbound" : "Inbound",
     phone,
     intent: call.summary ? call.summary.slice(0, 32) : "Voice support",
     intentTone: outcome === "missed" ? "red" : outcome === "human_transfer" ? "purple" : "blue",
@@ -184,7 +182,9 @@ type CallsTab = "all" | "ai_resolved" | "human_transfer" | "missed"
 export function Calls() {
   const [tab, setTab] = useState<CallsTab>("all")
   const [statusFilter, setStatusFilter] = useState("All Status")
-  const [intentFilter, setIntentFilter] = useState("All Intent")
+  const [directionFilter, setDirectionFilter] = useState("All Directions")
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(10)
   const [selectedId, setSelectedId] = useState("")
   const [actionError, setActionError] = useState("")
 
@@ -244,9 +244,16 @@ export function Calls() {
             statusFilter === "All Status" ||
             outcomeMeta[c.outcome].label === statusFilter,
         )
-        .filter((c) => intentFilter === "All Intent" || c.intent === intentFilter),
-    [recentCalls, tab, statusFilter, intentFilter],
+        .filter((c) => directionFilter === "All Directions" || c.direction === directionFilter),
+    [recentCalls, tab, statusFilter, directionFilter],
   )
+  const pageCount = Math.max(1, Math.ceil(rows.length / perPage))
+  const currentPage = Math.min(page, pageCount)
+  const pageRows = rows.slice((currentPage - 1) * perPage, currentPage * perPage)
+
+  useEffect(() => {
+    setPage(1)
+  }, [tab, statusFilter, directionFilter, perPage])
 
   const countOutcome = (outcome: CallOutcome) =>
     recentCalls.filter((call) => call.outcome === outcome).length
@@ -305,21 +312,13 @@ export function Calls() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <SelectMenu
-            value="May 1, 2026 – May 31, 2026"
-            options={[
-              "May 1, 2026 – May 31, 2026",
-              "Apr 1, 2026 – Apr 30, 2026",
-              "Mar 1, 2026 – Mar 31, 2026",
-            ]}
-            onChange={() => undefined}
-            icon={<CalendarDays className="size-3.5 text-[#6b7280]" />}
-            className="h-8 pr-2.5 pl-3 text-[12.5px]"
-          />
-          <button className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563eb] px-3.5 text-[12.5px] font-medium text-white transition-colors hover:bg-[#1d4ed8]">
+          <Link
+            to="/voice-agent"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563eb] px-3.5 text-[12.5px] font-medium text-white transition-colors hover:bg-[#1d4ed8]"
+          >
             <Settings className="size-3.5" strokeWidth={2} />
             Configure Voice Agent
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -389,24 +388,11 @@ export function Calls() {
                     className="h-8.5 text-[13px]"
                   />
                   <SelectMenu
-                    value={intentFilter}
-                    options={[
-                      "All Intent",
-                      "Warranty Info",
-                      "Machine Installation",
-                      "Price Quotation",
-                      "Error Code",
-                      "Service Booking",
-                      "Spare Parts",
-                      "Delivery Status",
-                      "Return & Refund",
-                    ]}
-                    onChange={setIntentFilter}
+                    value={directionFilter}
+                    options={["All Directions", "Inbound", "Outbound"]}
+                    onChange={setDirectionFilter}
                     className="h-8.5 text-[13px]"
                   />
-                  <button className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[13px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc]">
-                    <ListFilter className="size-3.5 text-[#64748b]" /> Filter
-                  </button>
                 </div>
               </div>
 
@@ -458,7 +444,7 @@ export function Calls() {
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((call, i) => (
+                    {pageRows.map((call, i) => (
                       <CallRow
                         key={call.id}
                         call={call}
@@ -485,28 +471,36 @@ export function Calls() {
               {/* Footer */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#eef1f6] px-5 py-3.5">
                 <p className="text-[12.5px] text-[#94a3b8]">
-                  Showing {rows.length === 0 ? 0 : 1} to {rows.length} of {rows.length} calls
+                  Showing {rows.length === 0 ? 0 : (currentPage - 1) * perPage + 1} to{" "}
+                  {Math.min(currentPage * perPage, rows.length)} of {rows.length} calls
                 </p>
                 <div className="flex items-center gap-1.5">
-                  <PaginationButton dir="prev" />
-                  {Array.from({ length: Math.max(1, Math.ceil(rows.length / 10)) }, (_, index) => index + 1).map((p) => (
-                    <button
-                      key={p}
-                      className={cn(
-                        "flex size-8 items-center justify-center rounded-lg text-[12.5px] font-medium transition-colors",
-                        p === 1
-                          ? "bg-[#2563eb] text-white"
-                          : "text-[#475569] hover:bg-[#f1f5f9]",
-                      )}
-                    >
-                      {p}
-                    </button>
-                  ))}
-                  <PaginationButton dir="next" />
+                  <PaginationButton dir="prev" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} />
+                  {Array.from({ length: pageCount }, (_, index) => index + 1)
+                    .filter((p) => p === 1 || p === pageCount || Math.abs(p - currentPage) <= 1)
+                    .map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setPage(p)}
+                        aria-current={p === currentPage ? "page" : undefined}
+                        className={cn(
+                          "flex size-8 items-center justify-center rounded-lg text-[12.5px] font-medium transition-colors",
+                          p === currentPage ? "bg-[#2563eb] text-white" : "text-[#475569] hover:bg-[#f1f5f9]",
+                        )}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  <PaginationButton
+                    dir="next"
+                    disabled={currentPage >= pageCount}
+                    onClick={() => setPage(currentPage + 1)}
+                  />
                   <SelectMenu
-                    value="10 per page"
+                    value={`${perPage} per page`}
                     options={["10 per page", "20 per page", "50 per page"]}
-                    onChange={() => undefined}
+                    onChange={(value) => setPerPage(Number.parseInt(value, 10))}
                     className="ml-2 h-8.5 text-[12.5px]"
                   />
                 </div>
@@ -730,8 +724,8 @@ function CallVolumeChart({
               dy={6}
             />
             <YAxis
-              domain={[0, 40]}
-              ticks={[0, 10, 20, 30, 40]}
+              domain={[0, (dataMax: number) => Math.max(4, dataMax)]}
+              allowDecimals={false}
               tickLine={false}
               axisLine={false}
               tick={{ fill: "#94a3b8", fontSize: 11 }}
@@ -833,16 +827,12 @@ function CallRow({
       <td className="py-3 pr-5">
         <span className="flex items-center justify-end gap-1">
           <button
-            aria-label={`Play recording ${call.id}`}
+            type="button"
+            aria-label={`Open call ${call.id}`}
+            title="Open call details and recording"
             className="flex size-8 items-center justify-center rounded-lg border border-[#dbeafe] bg-[#eff6ff] text-[#2563eb] transition-colors hover:bg-[#dbeafe]"
           >
             <Play className="size-3.5 fill-current" />
-          </button>
-          <button
-            aria-label={`More options for ${call.id}`}
-            className="flex size-8 items-center justify-center rounded-lg text-[#94a3b8] transition-colors hover:bg-[#f1f5f9] hover:text-[#475569]"
-          >
-            <MoreVertical className="size-4" />
           </button>
         </span>
       </td>
@@ -850,17 +840,29 @@ function CallRow({
   )
 }
 
-function PaginationButton({ dir }: { dir: "prev" | "next" }) {
+function PaginationButton({
+  dir,
+  disabled,
+  onClick,
+}: {
+  dir: "prev" | "next"
+  disabled: boolean
+  onClick: () => void
+}) {
   const [hover, setHover] = useState(false)
   return (
     <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
       aria-label={dir === "prev" ? "Previous page" : "Next page"}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       className={cn(
         "flex size-8 items-center justify-center rounded-lg border transition-colors",
         dir === "prev" ? "border-[#e2e8f0]" : "border-[#e2e8f0]",
-        hover ? "bg-[#f1f5f9]" : "bg-white",
+        hover && !disabled ? "bg-[#f1f5f9]" : "bg-white",
+        "disabled:cursor-not-allowed disabled:opacity-50",
       )}
     >
       {dir === "prev" ? (

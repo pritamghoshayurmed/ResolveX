@@ -176,7 +176,7 @@ export function searchKnowledge(
 /* ---------------------------------------------------------------- conversations (human inbox) */
 
 export function listConversations(
-  params: { status?: string; q?: string; page?: number; per_page?: number } = {},
+  params: { status?: string; q?: string; days?: number; page?: number; per_page?: number } = {},
   signal?: AbortSignal,
 ): Promise<ConversationList> {
   return http.get<ConversationList>("/v1/conversations", { query: params, signal })

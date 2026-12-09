@@ -47,11 +47,13 @@ public class InboxController {
                                  @RequestParam(required = false) String channel,
                                  @RequestParam(required = false) String q,
                                  @RequestParam(name = "assigned_to_me", required = false) Boolean assignedToMe,
+                                 @RequestParam(required = false) Integer days,
                                  @RequestParam(required = false) Integer page,
                                  @RequestParam(name = "per_page", required = false) Integer perPage) {
         CurrentUser user = CurrentUser.get();
         UUID assignee = Boolean.TRUE.equals(assignedToMe) ? user.userId() : null;
-        return inbox.list(user.orgId(), new ConversationFilter(status, channel, q, assignee), page, perPage);
+        return inbox.list(user.orgId(), new ConversationFilter(status, channel, q, assignee,
+                days == null ? null : clampDays(days)), page, perPage);
     }
 
     @GetMapping("/v1/conversations/{id}")

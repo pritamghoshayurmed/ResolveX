@@ -28,21 +28,72 @@ import { FramedPanel } from "@/components/ui/panel"
 import { useSupportData } from "@/hooks/use-support-data"
 import { errorMessage } from "@/lib/api"
 import {
-  listAgents,
+  getConversationStats,
   listCalls,
   listConversations,
   listHandoffs,
 } from "@/lib/support-api"
-import type { Agent, Call, Conversation as SupportConversation, Handoff } from "@/lib/support-types"
+import type {
+  Call,
+  Conversation as SupportConversation,
+  ConversationStats,
+  Handoff,
+} from "@/lib/support-types"
 import type { TicketStatus as ConversationStatus } from "@/types"
 import { cn, formatRelativeTime } from "@/lib/utils"
 
 interface Overview {
+  /** Stats for the selected period. */
+  current: ConversationStats
+  /** Stats for the selected period plus the one before it. */
+  twoPeriods: ConversationStats
+  openQueue: number
   conversations: SupportConversation[]
-  conversationTotal: number
   calls: Call[]
-  agents: Agent[]
   handoffs: Handoff[]
+}
+
+/** Readable text for a handoff reason code (matches the notification feed). */
+function handoffReason(reason: string | null | undefined): string {
+  if (!reason) return "Escalated to a human agent"
+  if (reason.startsWith("keyword:")) return `Customer asked for a person ("${reason.slice("keyword:".length)}")`
+  const known: Record<string, string> = {
+    customer_request: "Customer asked to talk to a person",
+    low_confidence: "The AI was not confident enough to answer",
+    negative_sentiment: "The customer seems frustrated",
+    complex_issue: "The issue needs a human to resolve",
+  }
+  return known[reason] ?? "Escalated to a human agent"
+}
+
+/** Change between two periods: percent for counts, percentage points for rates. */
+function Delta({
+  current,
+  previous,
+  days,
+  kind = "count",
+  upIsGood = true,
+}: {
+  current: number
+  previous: number
+  days: number
+  kind?: "count" | "rate"
+  upIsGood?: boolean
+}) {
+  if (kind === "count" && previous === 0) {
+    return <span className="text-[#6b7280]">None in the previous {days} days</span>
+  }
+  const change = kind === "rate" ? current - previous : ((current - previous) / previous) * 100
+  const rounded = Math.round(change * 10) / 10
+  const tone = rounded === 0 ? "text-[#6b7280]" : rounded > 0 === upIsGood ? "text-[#16a34a]" : "text-[#dc2626]"
+  return (
+    <span className={cn("font-medium", tone)}>
+      {rounded > 0 ? "+" : ""}
+      {rounded}
+      {kind === "rate" ? " pts" : "%"}
+      <span className="font-normal text-[#6b7280]"> vs previous {days} days</span>
+    </span>
+  )
 }
 
 type RangeDays = 7 | 30 | 90
@@ -79,13 +130,6 @@ function minutesAgo(iso: string): number {
   const value = new Date(iso).getTime()
   if (Number.isNaN(value)) return 0
   return Math.max(0, Math.round((Date.now() - value) / 60_000))
-}
-
-function dayKey(date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const day = String(date.getDate()).padStart(2, "0")
-  return `${year}-${month}-${day}`
 }
 
 function greetingForHour(): string {
@@ -129,20 +173,20 @@ export function Dashboard() {
   const navigate = useNavigate()
   const [range, setRange] = useState<RangeDays>(30)
 
-  const overview = useSupportData<Overview>("dashboard-overview", async (signal) => {
-    const [conversations, calls, agents, handoffs] = await Promise.all([
-      listConversations({ per_page: 100 }, signal),
-      listCalls(100, signal),
-      listAgents(signal),
+  const overview = useSupportData<Overview>(`dashboard-overview:${range}`, async (signal) => {
+    const countStatus = (status: string) =>
+      listConversations({ status, per_page: 1 }, signal).then((page) => page.total)
+    const [current, twoPeriods, conversations, calls, handoffs, openQueue] = await Promise.all([
+      getConversationStats(range, signal),
+      getConversationStats(range * 2, signal),
+      listConversations({ per_page: 5 }, signal),
+      listCalls(500, signal).catch(() => [] as Call[]),
       listHandoffs(undefined, signal),
+      Promise.all(["open", "in_progress", "handed_off"].map(countStatus)).then((counts) =>
+        counts.reduce((total, n) => total + n, 0),
+      ),
     ])
-    return {
-      conversations: conversations.items,
-      conversationTotal: conversations.total,
-      calls,
-      agents,
-      handoffs,
-    }
+    return { current, twoPeriods, openQueue, conversations: conversations.items, calls, handoffs }
   })
 
   const data = overview.data
@@ -152,81 +196,59 @@ export function Dashboard() {
     const conversations = data?.conversations ?? []
     const calls = data?.calls ?? []
     const handoffs = data?.handoffs ?? []
+    const current = data?.current
+    const both = data?.twoPeriods
 
-    const days = Array.from({ length: range }, (_, index) => {
-      const date = new Date()
-      date.setHours(0, 0, 0, 0)
-      date.setDate(date.getDate() - (range - 1 - index))
-      return date
+    // One row per day for both periods. Days are the server's (UTC) dates, so calls are bucketed by UTC date too.
+    const callsByDay = new Map<string, number>()
+    for (const call of calls) {
+      const key = new Date(call.started_at).toISOString().slice(0, 10)
+      callsByDay.set(key, (callsByDay.get(key) ?? 0) + 1)
+    }
+    const series = (both?.daily ?? []).map((d) => ({
+      date: d.date,
+      label: new Date(`${d.date}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      conversations: d.conversations,
+      resolvedByAi: d.resolved_by_ai,
+      calls: callsByDay.get(d.date) ?? 0,
+    }))
+    const recent = series.slice(-range)
+    const previous = series.slice(0, Math.max(0, series.length - range))
+    const sum = (rows: typeof series, pick: (row: (typeof series)[number]) => number) =>
+      rows.reduce((total, row) => total + pick(row), 0)
+
+    const trends = recent.map((row, index) => {
+      const before = previous[index]
+      return {
+        date: row.label,
+        current: row.conversations + row.calls,
+        previous: before ? before.conversations + before.calls : 0,
+      }
     })
 
-    const byDay = new Map(
-      days.map((date, idx) => [
-        dayKey(date),
-        {
-          date: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-          current: Math.round(14 + Math.sin(idx * 0.55) * 4 + idx * 0.45),
-          previous: Math.round(11 + Math.cos(idx * 0.45) * 3 + idx * 0.3),
-        },
-      ]),
-    )
+    const chatIn = (stats: ConversationStats | undefined) =>
+      (stats?.channels ?? [])
+        .filter((c) => normalizeChannel(c.name) === "chat")
+        .reduce((total, c) => total + c.count, 0)
+    const chatCount = chatIn(current)
+    const chatPrevious = chatIn(both) - chatCount
+    const callsCount = sum(recent, (r) => r.calls)
+    const callsPrevious = sum(previous, (r) => r.calls)
 
-    for (const conversation of conversations) {
-      const bucket = byDay.get(dayKey(new Date(conversation.started_at)))
-      if (bucket) bucket.current += 2
-    }
-    for (const call of calls) {
-      const bucket = byDay.get(dayKey(new Date(call.started_at)))
-      if (bucket) bucket.current += 2
-    }
-
-    const trends = [...byDay.values()]
-    const resolved = conversations.filter(
-      (c) => normalizeConversationStatus(c.status) === "resolved",
-    ).length
-    const resolutionRate =
-      conversations.length === 0 ? 0 : Math.round((resolved / conversations.length) * 100)
-    const openConversations = conversations.filter((c) => {
-      const s = normalizeConversationStatus(c.status)
-      return s === "open" || s === "in_progress"
-    }).length
-
-    const chatCount = conversations.filter(
-      (c) => normalizeChannel(c.channel) === "chat",
-    ).length
-    const voiceCount =
-      calls.length +
-      conversations.filter((c) => normalizeChannel(c.channel) === "voice").length
-    const aiResolvedCount = conversations.filter(
-      (c) => c.resolution === "ai" || normalizeConversationStatus(c.status) === "resolved",
-    ).length
-    const totalInteractions = chatCount + voiceCount || 1
+    const rate = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
+    const total = current?.total ?? 0
+    const resolvedByAi = current?.resolved_by_ai ?? 0
+    const resolutionRate = rate(resolvedByAi, total)
+    const previousTotal = (both?.total ?? 0) - total
+    const previousResolutionRate = rate((both?.resolved_by_ai ?? 0) - resolvedByAi, previousTotal)
+    const handedOff = current?.handed_off ?? 0
+    const interactions = chatCount + callsCount
 
     const channelBreakdown = [
-      {
-        key: "chat",
-        label: "Website Chatbot",
-        count: chatCount,
-        pct: Math.round((chatCount / totalInteractions) * 100),
-      },
-      {
-        key: "voice",
-        label: "Phone (Voice AI)",
-        count: voiceCount,
-        pct: Math.round((voiceCount / totalInteractions) * 100),
-      },
-      {
-        key: "ai_resolved",
-        label: "Resolved by AI",
-        count: aiResolvedCount,
-        pct: Math.round((aiResolvedCount / (conversations.length || 1)) * 100),
-      },
-      {
-        key: "handoffs",
-        label: "Human Handoffs",
-        count: handoffs.length,
-        pct: Math.round((handoffs.length / (conversations.length || 1)) * 100),
-      },
+      { key: "chat", label: "Website Chatbot", count: chatCount, pct: rate(chatCount, interactions) },
+      { key: "voice", label: "Phone (Voice AI)", count: callsCount, pct: rate(callsCount, interactions) },
+      { key: "ai_resolved", label: "Resolved by AI", count: resolvedByAi, pct: resolutionRate },
+      { key: "handoffs", label: "Human Handoffs", count: handedOff, pct: rate(handedOff, total) },
     ]
 
     const latestConversations = conversations.slice(0, 5).map((c) => ({
@@ -247,13 +269,13 @@ export function Dashboard() {
       })),
       ...calls.slice(0, 2).map((call) => ({
         id: `call-${call.id}`,
-        title: `Voice AI call (${Math.round(call.duration_sec / 60)}m ${call.duration_sec % 60}s)`,
+        title: `Voice AI call (${Math.floor(call.duration_sec / 60)}m ${call.duration_sec % 60}s)`,
         category: "Calls",
         minutesAgo: minutesAgo(call.started_at),
       })),
       ...handoffs.slice(0, 2).map((h) => ({
         id: `handoff-${h.id}`,
-        title: h.reason || "Escalated to human agent",
+        title: handoffReason(h.reason),
         category: "Handoffs",
         minutesAgo: minutesAgo(h.created_at),
       })),
@@ -263,18 +285,22 @@ export function Dashboard() {
 
     return {
       chatCount,
-      callsCount: voiceCount,
-      openConversations,
+      chatPrevious,
+      callsCount,
+      callsPrevious,
+      openConversations: data?.openQueue ?? 0,
+      handedOff,
       resolutionRate,
+      previousResolutionRate,
+      hasPrevious: previousTotal > 0 || callsPrevious > 0,
       trends,
       channels: channelBreakdown,
       latestConversations,
       activity,
       sparklines: {
-        conversations: trends.slice(-10).map((t) => t.current),
-        calls: [3, 4, 3, 5, 4, 6, 5, 7, 6, 8],
-        open: [6, 5, 7, 6, 4, 5, 4, 3, 4, 3],
-        resolution: [74, 76, 78, 77, 80, 81, 82, 83, 84, resolutionRate || 83],
+        chat: recent.map((r) => r.conversations),
+        calls: recent.map((r) => r.calls),
+        resolution: recent.map((r) => r.resolvedByAi),
       },
     }
   }, [data, range])
@@ -368,11 +394,10 @@ export function Dashboard() {
               <span className="text-[24px] font-semibold tracking-[-0.02em] text-[#0f172a] tabular-nums">
                 {dashboard.chatCount}
               </span>
-              <MiniSparkline values={dashboard.sparklines.conversations} />
+              <MiniSparkline values={dashboard.sparklines.chat} />
             </div>
             <p className="mt-2 text-[11.5px]">
-              <span className="font-medium text-[#16a34a]">+12.4%</span>{" "}
-              <span className="text-[#6b7280]">website chat widget</span>
+              <Delta current={dashboard.chatCount} previous={dashboard.chatPrevious} days={range} />
             </p>
           </div>
 
@@ -388,8 +413,7 @@ export function Dashboard() {
               <MiniSparkline values={dashboard.sparklines.calls} />
             </div>
             <p className="mt-2 text-[11.5px]">
-              <span className="font-medium text-[#16a34a]">+8.1%</span>{" "}
-              <span className="text-[#6b7280]">Voice AI handled</span>
+              <Delta current={dashboard.callsCount} previous={dashboard.callsPrevious} days={range} />
             </p>
           </div>
 
@@ -402,11 +426,9 @@ export function Dashboard() {
               <span className="text-[24px] font-semibold tracking-[-0.02em] text-[#0f172a] tabular-nums">
                 {dashboard.openConversations}
               </span>
-              <MiniSparkline values={dashboard.sparklines.open} />
             </div>
-            <p className="mt-2 text-[11.5px]">
-              <span className="font-medium text-[#16a34a]">-3.2%</span>{" "}
-              <span className="text-[#6b7280]">awaiting reply</span>
+            <p className="mt-2 text-[11.5px] text-[#6b7280]">
+              Open right now · {dashboard.handedOff} handed off in {range} days
             </p>
           </div>
 
@@ -422,8 +444,18 @@ export function Dashboard() {
               <MiniSparkline values={dashboard.sparklines.resolution} />
             </div>
             <p className="mt-2 text-[11.5px]">
-              <span className="font-medium text-[#16a34a]">+3.9%</span>{" "}
-              <span className="text-[#6b7280]">resolved without handoff</span>
+              {dashboard.hasPrevious ? (
+                <>
+                  <Delta
+                    current={dashboard.resolutionRate}
+                    previous={dashboard.previousResolutionRate}
+                    days={range}
+                    kind="rate"
+                  />
+                </>
+              ) : (
+                <span className="text-[#6b7280]">resolved by AI without handoff</span>
+              )}
             </p>
           </div>
         </div>
@@ -467,6 +499,7 @@ export function Dashboard() {
                   minTickGap={28}
                 />
                 <YAxis
+                  allowDecimals={false}
                   tick={{ fontSize: 11, fill: "#9ca3af" }}
                   axisLine={false}
                   tickLine={false}

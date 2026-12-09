@@ -11,7 +11,6 @@ import {
   ListFilter,
   Mail,
   MessageCircle,
-  MoreHorizontal,
   MoreVertical,
   Paperclip,
   Phone,
@@ -202,6 +201,16 @@ function WhatsAppIcon({ className }: { className?: string }) {
 
 type ListTab = "all" | "unresolved" | "mentions"
 
+/** Inbox filter on last activity; undefined means no limit. */
+const activityDays = {
+  "All time": undefined,
+  "Active today": 1,
+  "Last 7 days": 7,
+  "Last 30 days": 30,
+  "Last 90 days": 90,
+} as const
+type ActivityRange = keyof typeof activityDays
+
 export function Conversations() {
   const [tab, setTab] = useState<ListTab>("all")
   const [query, setQuery] = useState("")
@@ -215,13 +224,14 @@ export function Conversations() {
   }, [searchParams])
   const [channel, setChannel] = useState("All Channels")
   const [status, setStatus] = useState("All Status")
+  const [activity, setActivity] = useState<ActivityRange>("All time")
   const [draft, setDraft] = useState("")
   const [actionError, setActionError] = useState("")
   const [sending, setSending] = useState(false)
   const [extraMessages, setExtraMessages] = useState<Record<string, ThreadMessage[]>>({})
 
-  const conversationData = useSupportData("conversations", async (signal) => {
-    const page = await listConversations({ per_page: 100 }, signal)
+  const conversationData = useSupportData(`conversations:${activity}`, async (signal) => {
+    const page = await listConversations({ per_page: 100, days: activityDays[activity] }, signal)
     return page.items.map(toConversation)
   })
 
@@ -342,13 +352,9 @@ export function Conversations() {
             className="h-8 pr-2.5 pl-3 text-[12.5px]"
           />
           <SelectMenu
-            value="May 1, 2026 – May 31, 2026"
-            options={[
-              "May 1, 2026 – May 31, 2026",
-              "Apr 1, 2026 – Apr 30, 2026",
-              "Mar 1, 2026 – Mar 31, 2026",
-            ]}
-            onChange={() => undefined}
+            value={activity}
+            options={Object.keys(activityDays)}
+            onChange={(value) => setActivity(value as ActivityRange)}
             icon={<CalendarDays className="size-3.5 text-[#6b7280]" />}
             className="h-8 pr-2.5 pl-3 text-[12.5px]"
           />
@@ -458,12 +464,6 @@ function ConversationList({
             </button>
           ))}
         </div>
-        <button
-          aria-label="More list options"
-          className="flex size-7 items-center justify-center rounded-md text-[#9ca3af] transition-colors hover:bg-white hover:text-[#374151]"
-        >
-          <MoreHorizontal className="size-4" />
-        </button>
       </div>
 
       {/* Search */}
@@ -856,16 +856,22 @@ function ChatPanel({
             {[Paperclip, Smile, ImageIcon, Zap].map((Icon, i) => (
               <button
                 key={i}
-                aria-label={`Composer action ${i + 1}`}
-                className="flex size-8 items-center justify-center rounded-lg text-[#94a3b8] transition-colors hover:bg-[#f1f5f9] hover:text-[#475569]"
+                type="button"
+                disabled
+                title="Attachments, emoji and quick replies aren't available yet"
+                aria-label={["Attach file", "Insert emoji", "Attach image", "Quick replies"][i]}
+                className="flex size-8 items-center justify-center rounded-lg text-[#94a3b8] transition-colors hover:bg-[#f1f5f9] hover:text-[#475569] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
               >
                 <Icon className="size-4" />
               </button>
             ))}
             <span className="ml-auto flex items-center gap-1.5">
               <button
+                type="button"
+                disabled
+                title="Scheduled sending isn't available yet"
                 aria-label="Send later"
-                className="flex size-8 items-center justify-center rounded-lg text-[#94a3b8] transition-colors hover:bg-[#f1f5f9] hover:text-[#475569]"
+                className="flex size-8 items-center justify-center rounded-lg text-[#94a3b8] transition-colors hover:bg-[#f1f5f9] hover:text-[#475569] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
               >
                 <ClockIcon />
               </button>
