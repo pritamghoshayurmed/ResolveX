@@ -1,5 +1,5 @@
 # ResolveX backend: infrastructure + all microservices.
-#   docker compose up -d --build                 # everything except LiveKit
+#   docker compose up -d --build                 # everything except LiveKit, incl. the dashboard on :5173
 #   docker compose --profile voice up -d --build # also run a local LiveKit server
 #   docker compose up -d postgres kafka          # infrastructure only (run services from your IDE)
 
@@ -140,6 +140,30 @@ services:
   analytics-service:
     <<: *service
     build: { context: ., args: { SERVICE: analytics-service } }
+
+  # Dashboard: built SPA on nginx at http://localhost:5173, proxying /v1 and /widget.js to the gateway.
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        VITE_SHOW_DEMO_LOGIN: ${VITE_SHOW_DEMO_LOGIN:-true}
+    restart: unless-stopped
+    ports: ["5173:80"]
+    depends_on: [gateway]
+
+  # One-shot: creates demo@resolvex.ai / demo1234 once the gateway answers (a no-op if it exists).
+  seed-demo:
+    image: node:22-slim
+    restart: "no"
+    depends_on: [gateway]
+    environment:
+      API_BASE: http://gateway:8000
+    volumes:
+      - ../frontend/scripts:/scripts:ro
+    entrypoint:
+      - sh
+      - -c
+      - for i in $$(seq 60); do node /scripts/seed-demo.mjs && exit 0; sleep 5; done; exit 1
 
 volumes:
   pgdata:

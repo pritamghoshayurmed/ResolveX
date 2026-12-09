@@ -16,7 +16,19 @@ ResolveX/
     └── vite.config.ts
 ```
 
-## Frontend
+## Run everything in Docker
+
+```bash
+cd backend
+docker compose up -d --build     # Postgres, Kafka, gateway, all services and the dashboard
+```
+
+Open http://localhost:5173 and sign in as demo@resolvex.ai / demo1234 (the `seed-demo` container creates
+it once the gateway is up). The dashboard is a production build served by nginx, which proxies `/v1` and
+`/widget.js` to the gateway; rebuild with `docker compose up -d --build frontend` after frontend changes,
+or stop it (`docker compose stop frontend`) and use `npm run dev` below for hot reload.
+
+## Frontend (dev server)
 
 Requires Node.js 20.19+ or 22.12+ (Vite 8).
 
