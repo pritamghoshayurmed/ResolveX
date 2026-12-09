@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import type { ReactNode } from "react"
 import type { LucideIcon } from "lucide-react"
 import {
@@ -24,11 +25,11 @@ import {
   History,
   KeyRound,
   Languages as LanguagesIcon,
+  Loader2,
   Lock,
   LogOut,
   Mail,
   MessageCircle,
-  MoreVertical,
   Palette,
   PanelTop,
   Paperclip,
@@ -45,7 +46,6 @@ import {
   Upload,
   UsersRound,
   UserRoundCog,
-  Webhook,
   Zap,
 } from "lucide-react"
 import { motion } from "framer-motion"
@@ -54,15 +54,7 @@ import { Badge } from "@/components/ui/badge"
 import { SelectMenu } from "@/components/ui/select-menu"
 import { Switch } from "@/components/ui/switch"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown"
-import {
   accentColors,
-  apiKeys as initialApiKeys,
   businessHours,
   dataRegions,
   dateFormats,
@@ -77,6 +69,7 @@ import {
   languages,
   passwordLengths,
   quickActions,
+  type QuickAction,
   quietHours,
   responseTones,
   retentionOptions,
@@ -86,13 +79,24 @@ import {
   themeOptions,
   timeFormats,
   timezones,
-  webhooks,
-  type ApiKey,
 } from "@/data/settingsDetail"
-import { rolePermissions, teamMembers, type MemberRole } from "@/data/teamDetail"
 import { useAuth } from "@/auth/AuthProvider"
-import { getPlan } from "@/lib/api"
-import type { PlanInfo } from "@/lib/api-types"
+import { ApiAccessSection } from "@/components/settings/ApiAccessSection"
+import { useToast } from "@/components/ui/toast"
+import {
+  errorMessage,
+  getPlan,
+  getSessions,
+  getSettings,
+  listPermissions,
+  listRoles,
+  signOutEverywhere,
+  updateOrganization,
+  updateSettingsSection,
+} from "@/lib/api"
+import type { Permission, PlanInfo, Role } from "@/lib/api-types"
+import { API_BASE } from "@/lib/http"
+import { listConversations, listTickets } from "@/lib/support-api"
 import { cn, formatDate, getInitials } from "@/lib/utils"
 
 type Section =
@@ -144,43 +148,42 @@ const sectionMeta: Record<
   data: { title: "Data & Privacy", desc: "Retention, residency and data export options.", action: "save" },
   api: { title: "API Keys & Webhooks", desc: "Manage API keys and webhook endpoints.", action: "key" },
   languages: { title: "Language Settings", desc: "Default language, locale and translation.", action: "save" },
-  appearance: { title: "Appearance", desc: "Theme, accent color and display preferences.", action: "none" },
-  advanced: { title: "Advanced Settings", desc: "Developer and system-level options.", action: "none" },
+  appearance: { title: "Appearance", desc: "Theme, accent color and display preferences.", action: "save" },
+  advanced: { title: "Advanced Settings", desc: "Developer and system-level options.", action: "save" },
 }
 
 const initialForm: Record<string, string> = {
-  workspaceName: "Woodmaster CNC",
-  workspaceUrl: "woodmastercnc.resolvex.com",
-  description:
-    "CNC machine manufacturer and service provider. We use Resolve X to manage customer support, enquiries and service requests.",
+  workspaceName: "",
+  workspaceUrl: "",
+  description: "",
   industry: "Manufacturing",
-  primaryEmail: "support@woodmastercnc.com",
-  contactNumber: "+91 98765 43210",
-  website: "https://woodmastercnc.com",
-  address: "Bhandarhati, Arambagh\nHooghly, West Bengal - 712601\nIndia",
+  primaryEmail: "",
+  contactNumber: "",
+  website: "",
+  address: "",
   defaultChannel: "Website Chat",
   defaultAgent: "Chatbot Agent",
   timezone: "(GMT+05:30) Kolkata, India",
   dateFormat: "May 1, 2026 (MM DD, YYYY)",
   timeFormat: "12-hour (AM/PM)",
-  legalName: "Woodmaster CNC Industries Pvt. Ltd.",
-  taxId: "19AACCD1234F1Z5",
-  companySize: "11 - 50 employees",
-  foundedYear: "2015",
-  linkedin: "linkedin.com/company/woodmaster-cnc",
-  twitter: "x.com/woodmastercnc",
-  defaultRole: "Support Agent",
+  legalName: "",
+  taxId: "",
+  companySize: "Not set",
+  foundedYear: "",
+  linkedin: "",
+  twitter: "",
+  defaultRole: "",
   businessHours: "24 / 7",
   outsideHours: "AI answers 24/7",
-  agentModel: "GPT-4o (recommended)",
+  agentModel: "Claude Opus 5.5 (recommended)",
   responseTone: "Professional",
   fallbackAction: "Create a ticket",
   replyLength: "Standard",
-  notifyEmail: "pritam@woodmastercnc.com",
+  notifyEmail: "",
   quietHours: "Off",
   sessionTimeout: "1 hour",
   passwordLength: "12 characters",
-  ipAllowlist: "203.0.113.0/24\n198.51.100.14",
+  ipAllowlist: "",
   conversationRetention: "90 days",
   ticketRetention: "2 years",
   dataRegion: "Mumbai (ap-south-2)",
@@ -188,7 +191,7 @@ const initialForm: Record<string, string> = {
   fallbackLanguage: "English (US)",
   density: "Comfortable",
   fontSize: "Default",
-  apiBaseUrl: "https://api.resolvex.com/v1",
+  apiBaseUrl: "",
   webhookRetryPolicy: "5 retries (exponential)",
 }
 
@@ -221,13 +224,63 @@ const initialSwitches: Record<string, boolean> = {
   betaFeatures: false,
 }
 
-const roleIcons: Record<MemberRole, { Icon: LucideIcon; cls: string }> = {
-  Owner: { Icon: Crown, cls: "bg-[#faf5ff] text-[#9333ea]" },
-  Admin: { Icon: Crown, cls: "bg-[#fff7ed] text-[#c2410c]" },
-  "Team Lead": { Icon: UserRoundCog, cls: "bg-[#fff7ed] text-[#ea580c]" },
-  "Support Agent": { Icon: Headset, cls: "bg-[#dbeafe] text-[#2563eb]" },
-  Analyst: { Icon: BarChart3, cls: "bg-[#ecfdf5] text-[#059669]" },
-  Viewer: { Icon: History, cls: "bg-[#f1f5f9] text-[#64748b]" },
+const roleIcons: Record<string, { Icon: LucideIcon; cls: string }> = {
+  owner: { Icon: Crown, cls: "bg-[#faf5ff] text-[#9333ea]" },
+  admin: { Icon: Crown, cls: "bg-[#fff7ed] text-[#c2410c]" },
+  supervisor: { Icon: UserRoundCog, cls: "bg-[#fff7ed] text-[#ea580c]" },
+  agent: { Icon: Headset, cls: "bg-[#dbeafe] text-[#2563eb]" },
+  analyst: { Icon: BarChart3, cls: "bg-[#ecfdf5] text-[#059669]" },
+  viewer: { Icon: History, cls: "bg-[#f1f5f9] text-[#64748b]" },
+}
+
+/* ------------------------------ persistence ------------------------------ */
+
+/**
+ * Every section's fields (form text values and switches). Fields shared by two sections, like the address,
+ * are stored once, so both sections always agree. Everything except Members lives flat in the "workspace"
+ * settings section; Members maps onto the "team" section the Team page also uses.
+ */
+const alertIds = [...emailAlerts, ...inAppAlerts, ...slackAlerts].map((r) => r.id)
+const SECTION_FIELDS: Record<Section, { form: string[]; switches: string[] }> = {
+  general: {
+    form: ["address", "contactNumber", "dateFormat", "defaultAgent", "defaultChannel", "description", "industry", "primaryEmail", "timeFormat", "timezone", "website", "workspaceName"],
+    switches: [],
+  },
+  organization: {
+    form: ["address", "businessHours", "companySize", "foundedYear", "industry", "legalName", "linkedin", "taxId", "timezone", "twitter"],
+    switches: [],
+  },
+  members: { form: ["defaultRole"], switches: ["autoAssign", "canExportData", "requireApproval"] },
+  channels: { form: ["businessHours", "outsideHours"], switches: ["emailCh", "voiceCh", "whatsappCh", "wsChat"] },
+  agents: {
+    form: ["agentModel", "defaultAgent", "fallbackAction", "replyLength", "responseTone"],
+    switches: ["agentDisclaimer", "agentEscalate", "agentTickets"],
+  },
+  notifications: { form: ["notifyEmail", "quietHours"], switches: alertIds },
+  security: { form: ["ipAllowlist", "passwordLength", "sessionTimeout"], switches: ["auditLog", "blockCommon", "require2fa", "specialChars"] },
+  data: { form: ["conversationRetention", "dataRegion", "ticketRetention"], switches: ["autoDelete", "euResidency", "includeAttachments"] },
+  api: { form: [], switches: [] },
+  languages: { form: ["defaultLanguage", "fallbackLanguage"], switches: ["autoTranslate", "translateReplies"] },
+  appearance: { form: ["density", "fontSize"], switches: ["reduceMotion"] },
+  advanced: { form: ["dataRegion", "webhookRetryPolicy"], switches: ["betaFeatures", "debugLog", "webhookRetry"] },
+}
+
+/** Saved on the organization itself rather than in settings. */
+const ORGANIZATION_FIELDS = new Set(["workspaceName", "industry"])
+
+/** Members switches ↔ keys of the "team" settings section. */
+const TEAM_SWITCHES: Record<string, string> = {
+  requireApproval: "require_admin_approval",
+  autoAssign: "auto_assign",
+  canExportData: "can_export_data",
+}
+
+function permissionLabel(key: string, catalog: Permission[]): string {
+  if (key === "*") return "Full access"
+  const known = catalog.find((p) => p.key === key)
+  const [area, action] = key.split(":")
+  const verb = action === "manage" ? "Manage" : action === "read" ? "View" : action
+  return `${verb} ${known?.category ?? area}`
 }
 
 const inputCls =
@@ -238,25 +291,92 @@ const textareaCls =
 
 /* --------------------------------- page ---------------------------------- */
 
+const SECTION_KEYS = new Set<string>(navItems.map((n) => n.key))
+
 export function Settings() {
-  const { organization, user } = useAuth()
-  const [section, setSection] = useState<Section>("general")
+  const { organization, user, can, reload, logout } = useAuth()
+  const { toast } = useToast()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const canManage = can("settings:manage")
+  const [section, setSection] = useState<Section>(() => {
+    const requested = searchParams.get("section")
+    return requested && SECTION_KEYS.has(requested) ? (requested as Section) : "general"
+  })
   const [form, setForm] = useState<Record<string, string>>(initialForm)
   const [switches, setSwitches] = useState<Record<string, boolean>>(initialSwitches)
   const [savedSection, setSavedSection] = useState<Section | null>(null)
+  const [savingSection, setSavingSection] = useState<Section | null>(null)
+  const [loadError, setLoadError] = useState("")
   const [copied, setCopied] = useState(false)
   const [theme, setTheme] = useState("light")
   const [accent, setAccent] = useState("blue")
-  const [keys, setKeys] = useState<ApiKey[]>(initialApiKeys)
+  const [roles, setRoles] = useState<Role[]>([])
+  const [permissionCatalog, setPermissionCatalog] = useState<Permission[]>([])
+  const [activeSessions, setActiveSessions] = useState<number | null>(null)
+  const [createKeySignal, setCreateKeySignal] = useState(0)
 
+  useEffect(() => {
+    const requested = searchParams.get("section")
+    if (requested && SECTION_KEYS.has(requested)) setSection(requested as Section)
+  }, [searchParams])
+
+  // Load saved settings, roles and sessions.
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([
+      getSettings(),
+      listRoles().catch(() => [] as Role[]),
+      listPermissions().catch(() => [] as Permission[]),
+      getSessions().catch(() => null),
+    ])
+      .then(([envelope, roleList, catalog, sessions]) => {
+        if (cancelled) return
+        const workspace = (envelope.settings.workspace ?? {}) as Record<string, unknown>
+        const team = (envelope.settings.team ?? {}) as Record<string, unknown>
+        setForm((previous) => {
+          const next = { ...previous }
+          for (const [key, value] of Object.entries(workspace)) {
+            if (typeof value === "string" && key in initialForm && !ORGANIZATION_FIELDS.has(key)) next[key] = value
+          }
+          const defaultRole = roleList.find((r) => r.key === team.default_role)
+          if (defaultRole) next.defaultRole = defaultRole.name
+          return next
+        })
+        setSwitches((previous) => {
+          const next = { ...previous }
+          for (const [key, value] of Object.entries(workspace)) {
+            if (typeof value === "boolean") next[key] = value
+          }
+          for (const [local, remote] of Object.entries(TEAM_SWITCHES)) {
+            if (typeof team[remote] === "boolean") next[local] = team[remote] as boolean
+          }
+          return next
+        })
+        if (typeof workspace.theme === "string") setTheme(workspace.theme)
+        if (typeof workspace.accent === "string") setAccent(workspace.accent)
+        setRoles(roleList)
+        setPermissionCatalog(catalog)
+        setActiveSessions(sessions?.active_sessions ?? null)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(errorMessage(error))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [organization.id])
+
+  // Values that come from the organization and the signed-in user rather than settings.
   useEffect(() => {
     setForm((previous) => ({
       ...previous,
       workspaceName: organization.name,
-      workspaceUrl: `${organization.slug}.resolvex.com`,
+      workspaceUrl: `${window.location.host}/${organization.slug}`,
       industry: organization.industry ?? previous.industry,
-      primaryEmail: user.email,
-      notifyEmail: user.email,
+      primaryEmail: previous.primaryEmail || user.email,
+      notifyEmail: previous.notifyEmail || user.email,
+      apiBaseUrl: `${API_BASE || window.location.origin}/v1`,
     }))
   }, [organization.id, organization.name, organization.slug, organization.industry, user.email])
 
@@ -265,9 +385,57 @@ export function Settings() {
   const set = (k: string, v: string) => setForm((prev) => ({ ...prev, [k]: v }))
   const setSw = (k: string, v: boolean) => setSwitches((prev) => ({ ...prev, [k]: v }))
 
-  const save = (s: Section) => {
-    setSavedSection(s)
-    window.setTimeout(() => setSavedSection((cur) => (cur === s ? null : cur)), 1800)
+  const save = async (s: Section) => {
+    if (!canManage) return
+    setSavingSection(s)
+    try {
+      if (s === "members") {
+        const team: Record<string, unknown> = {}
+        for (const [local, remote] of Object.entries(TEAM_SWITCHES)) team[remote] = !!switches[local]
+        const role = roles.find((r) => r.name === form.defaultRole)
+        if (role) team.default_role = role.key
+        await updateSettingsSection("team", team)
+      } else {
+        const fields = SECTION_FIELDS[s]
+        const values: Record<string, unknown> = {}
+        for (const key of fields.form) if (!ORGANIZATION_FIELDS.has(key)) values[key] = form[key]
+        for (const key of fields.switches) values[key] = !!switches[key]
+        if (s === "appearance") {
+          values.theme = theme
+          values.accent = accent
+        }
+        if (Object.keys(values).length > 0) await updateSettingsSection("workspace", values)
+
+        const orgChanges: { name?: string; industry?: string } = {}
+        const name = form.workspaceName.trim()
+        if (fields.form.includes("workspaceName") && name && name !== organization.name) orgChanges.name = name
+        if (fields.form.includes("industry") && form.industry && form.industry !== organization.industry) {
+          orgChanges.industry = form.industry
+        }
+        if (Object.keys(orgChanges).length > 0) {
+          await updateOrganization(orgChanges)
+          await reload()
+        }
+      }
+      setSavedSection(s)
+      window.setTimeout(() => setSavedSection((cur) => (cur === s ? null : cur)), 1800)
+    } catch (error) {
+      toast({ title: "Settings not saved", description: errorMessage(error), variant: "error" })
+    } finally {
+      setSavingSection(null)
+    }
+  }
+
+  const signOutAllDevices = async () => {
+    if (!window.confirm("Sign out of ResolveX on every device, including this one?")) return
+    try {
+      await signOutEverywhere()
+    } catch (error) {
+      toast({ title: "Could not sign out other devices", description: errorMessage(error), variant: "error" })
+      return
+    }
+    await logout().catch(() => undefined)
+    navigate("/login", { replace: true })
   }
 
   const copyUrl = () => {
@@ -280,45 +448,7 @@ export function Settings() {
     window.setTimeout(() => setCopied(false), 1500)
   }
 
-  const copyKey = (value: string) => {
-    try {
-      void navigator.clipboard?.writeText(value)
-    } catch {
-      /* clipboard unavailable */
-    }
-  }
-
-  const generateKey = () => {
-    const rand = () => Math.random().toString(16).slice(2, 6)
-    setKeys((prev) => [
-      {
-        id: `key-${prev.length + 1}-${Date.now()}`,
-        name: "New API Key",
-        masked: `rx_live_${rand()}••••••••${rand()}`,
-        created: "Just now",
-        lastUsed: "Never",
-        status: "Active",
-      },
-      ...prev,
-    ])
-    save("api")
-  }
-
-  const revokeKey = (id: string) =>
-    setKeys((prev) =>
-      prev.map((k) => (k.id === id ? { ...k, status: "Revoked" as const } : k)),
-    )
-
-  const rotateKey = (id: string) => {
-    const rand = () => Math.random().toString(16).slice(2, 6)
-    setKeys((prev) =>
-      prev.map((k) =>
-        k.id === id
-          ? { ...k, masked: `rx_live_${rand()}••••••••${rand()}`, lastUsed: "Never", status: "Active" as const }
-          : k,
-      ),
-    )
-  }
+  const generateKey = () => setCreateKeySignal((n) => n + 1)
 
   const sw = (k: string, label: string) => (
     <Switch
@@ -328,7 +458,6 @@ export function Settings() {
     />
   )
 
-  const roleCount = (role: MemberRole) => teamMembers.filter((m) => m.role === role).length
 
   return (
     <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-7">
@@ -402,8 +531,11 @@ export function Settings() {
               </div>
               {meta.action === "save" && (
                 <button
-                  onClick={() => save(section)}
+                  onClick={() => void save(section)}
+                  disabled={!canManage || savingSection === section}
+                  title={canManage ? undefined : "Only members who can manage settings can save changes"}
                   className={cn(
+                    "disabled:cursor-not-allowed disabled:opacity-60",
                     "inline-flex h-9.5 items-center gap-2 rounded-lg px-4 text-[13.5px] font-medium transition-colors",
                     savedSection === section
                       ? "border border-[#bbf7d0] bg-[#f0fdf4] text-[#16a34a]"
@@ -415,12 +547,17 @@ export function Settings() {
                       <Check className="size-4" strokeWidth={2.4} />
                       Saved
                     </>
+                  ) : savingSection === section ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      Saving…
+                    </>
                   ) : (
                     "Save Changes"
                   )}
                 </button>
               )}
-              {meta.action === "key" && (
+              {meta.action === "key" && canManage && (
                 <button
                   onClick={generateKey}
                   className="inline-flex h-9.5 items-center gap-2 rounded-lg bg-[#2563eb] px-4 text-[13.5px] font-medium text-white shadow-[0_1px_2px_rgba(15,23,42,0.08)] transition-colors hover:bg-[#1d4ed8]"
@@ -432,6 +569,17 @@ export function Settings() {
             </div>
 
             {/* ---------------------------- GENERAL ---------------------------- */}
+            {loadError && (
+              <p className="mx-6 mt-5 rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3.5 py-2.5 text-[12.5px] text-[#dc2626]">
+                Saved settings could not be loaded: {loadError}
+              </p>
+            )}
+            {!canManage && section !== "api" && (
+              <p className="mx-6 mt-5 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-3.5 py-2.5 text-[12.5px] text-[#64748b]">
+                You can view these settings. Only members who can manage settings can change them.
+              </p>
+            )}
+
             {section === "general" && (
               <>
                 <SectionBlock title="Workspace Information">
@@ -446,9 +594,10 @@ export function Settings() {
                     <Field label="Workspace URL">
                       <div className="relative">
                         <input
-                          className={cn(inputCls, "pr-10")}
+                          className={cn(inputCls, "pr-10 text-[#64748b]")}
                           value={form.workspaceUrl}
-                          onChange={(e) => set("workspaceUrl", e.target.value)}
+                          readOnly
+                          aria-readonly
                         />
                         <button
                           onClick={copyUrl}
@@ -636,6 +785,7 @@ export function Settings() {
                       <SelectMenu
                         value={form.companySize}
                         options={[
+                          "Not set",
                           "1 - 10 employees",
                           "11 - 50 employees",
                           "51 - 200 employees",
@@ -757,8 +907,8 @@ export function Settings() {
                       sub="Applied when a member joins the workspace"
                     >
                       <SelectMenu
-                        value={form.defaultRole}
-                        options={["Support Agent", "Viewer", "Team Lead", "Analyst"]}
+                        value={form.defaultRole || "Choose a role"}
+                        options={roles.filter((r) => !r.is_owner).map((r) => r.name)}
                         onChange={(v) => set("defaultRole", v)}
                         className="h-9 w-[200px] justify-between text-[12.5px]"
                       />
@@ -792,8 +942,13 @@ export function Settings() {
 
                 <SectionBlock title="Role Summary" sub="Current roles and what they can access">
                   <div className="space-y-1">
-                    {rolePermissions.map((r) => {
-                      const t = roleIcons[r.role]
+                    {roles.length === 0 && (
+                      <p className="py-3 text-[12.5px] text-[#94a3b8]">
+                        Roles are visible to members who can view the team.
+                      </p>
+                    )}
+                    {roles.map((r) => {
+                      const t = roleIcons[r.key] ?? { Icon: UserRoundCog, cls: "bg-[#f1f5f9] text-[#64748b]" }
                       return (
                         <div
                           key={r.id}
@@ -810,10 +965,10 @@ export function Settings() {
                           <span className="min-w-0 flex-1">
                             <span className="flex flex-wrap items-center gap-2">
                               <span className="text-[13.5px] font-semibold text-[#0f172a]">
-                                {r.role}
+                                {r.name}
                               </span>
                               <Badge tone="gray">
-                                {roleCount(r.role)} {roleCount(r.role) === 1 ? "member" : "members"}
+                                {`${r.member_count} ${r.member_count === 1 ? "member" : "members"}`}
                               </Badge>
                             </span>
                             <span className="mt-0.5 block text-[12px] text-[#94a3b8]">
@@ -823,9 +978,10 @@ export function Settings() {
                               {r.permissions.map((p) => (
                                 <span
                                   key={p}
+                                  title={permissionCatalog.find((c) => c.key === p)?.description}
                                   className="rounded-full bg-[#f8fafc] px-2 py-0.5 text-[11px] font-medium text-[#475569] ring-1 ring-[#e8ebf1]"
                                 >
-                                  {p}
+                                  {permissionLabel(p, permissionCatalog)}
                                 </span>
                               ))}
                             </span>
@@ -886,7 +1042,7 @@ export function Settings() {
                       icon={Mail}
                       iconCls="bg-[#f3e8ff] text-[#9333ea]"
                       title="Email Forwarding"
-                      sub="Forward support@woodmastercnc.com emails to tickets"
+                      sub={`Forward ${form.primaryEmail || "your support address"} emails to tickets`}
                     >
                       <span className="flex items-center gap-3">
                         <Badge tone="green" dot>
@@ -1065,11 +1221,15 @@ export function Settings() {
                     <SettingRow
                       icon={MessageCircle}
                       iconCls="bg-[#f3e8ff] text-[#9333ea]"
-                      title="Connected workspace"
-                      sub="woodmastercnc.slack.com"
+                      title="Slack workspace"
+                      sub="Alert preferences are saved; connect Slack from Integrations"
                     >
-                      <button className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc]">
-                        Reconnect
+                      <button
+                        type="button"
+                        onClick={() => navigate("/integrations")}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc]"
+                      >
+                        Integrations
                       </button>
                     </SettingRow>
                     {slackAlerts.map((r) => (
@@ -1172,9 +1332,17 @@ export function Settings() {
                       icon={LogOut}
                       iconCls="bg-[#fef2f2] text-[#dc2626]"
                       title="Active sessions"
-                      sub="You are signed in on 2 devices"
+                      sub={
+                        activeSessions === null
+                          ? "Your signed-in devices"
+                          : `You are signed in on ${activeSessions} ${activeSessions === 1 ? "device" : "devices"}`
+                      }
                     >
-                      <button className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#fecaca] bg-white px-3 text-[12.5px] font-medium text-[#dc2626] transition-colors hover:bg-[#fef2f2]">
+                      <button
+                        type="button"
+                        onClick={() => void signOutAllDevices()}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#fecaca] bg-white px-3 text-[12.5px] font-medium text-[#dc2626] transition-colors hover:bg-[#fef2f2]"
+                      >
                         Sign out all devices
                       </button>
                     </SettingRow>
@@ -1297,98 +1465,7 @@ export function Settings() {
             )}
 
             {/* --------------------------- API KEYS --------------------------- */}
-            {section === "api" && (
-              <>
-                <SectionBlock title="API Keys" sub="Use keys to authenticate server-side requests">
-                  <div className="space-y-2">
-                    {keys.map((k) => (
-                      <div
-                        key={k.id}
-                        className="flex flex-wrap items-center gap-3 rounded-[12px] border border-[#e8ebf1] bg-[#fbfcfe] px-4 py-3"
-                      >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-[#faf5ff] text-[#7c3aed]">
-                          <KeyRound className="size-4" strokeWidth={2} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-semibold text-[#0f172a]">
-                            {k.name}
-                          </span>
-                          <span className="mt-0.5 block truncate font-mono text-[11.5px] text-[#64748b]">
-                            {k.masked}
-                          </span>
-                        </span>
-                        <span className="hidden text-[11.5px] text-[#94a3b8] sm:block">
-                          Created {k.created}
-                        </span>
-                        <span className="hidden text-[11.5px] text-[#94a3b8] md:block">
-                          Used {k.lastUsed}
-                        </span>
-                        <Badge tone={k.status === "Active" ? "green" : "red"} dot>
-                          {k.status}
-                        </Badge>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            aria-label={`Actions for ${k.name}`}
-                            className="flex size-7 items-center justify-center rounded-lg text-[#94a3b8] transition-colors hover:bg-[#f1f5f9] hover:text-[#475569] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]/40"
-                          >
-                            <MoreVertical className="size-4" />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent>
-                            <DropdownMenuItem onSelect={() => copyKey(k.masked)}>
-                              Copy key
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => rotateKey(k.id)}>
-                              Rotate key
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              onSelect={() => revokeKey(k.id)}
-                              className="text-[#dc2626] data-[highlighted]:bg-[#fef2f2] data-[highlighted]:text-[#dc2626]"
-                            >
-                              Revoke key
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    ))}
-                  </div>
-                </SectionBlock>
-
-                <SectionBlock title="Webhooks" sub="Send events to your endpoints in real time">
-                  <div className="space-y-2">
-                    {webhooks.map((wh) => (
-                      <div
-                        key={wh.id}
-                        className="flex flex-wrap items-center gap-3 rounded-[12px] border border-[#e8ebf1] bg-[#fbfcfe] px-4 py-3"
-                      >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-[#eff6ff] text-[#2563eb]">
-                          <Webhook className="size-4" strokeWidth={2} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-mono text-[12.5px] font-semibold text-[#0f172a]">
-                            {wh.url}
-                          </span>
-                          <span className="mt-0.5 block truncate text-[11.5px] text-[#94a3b8]">
-                            {wh.events}
-                          </span>
-                        </span>
-                        <Badge tone={wh.status === "Healthy" ? "green" : "red"} dot>
-                          {wh.status}
-                        </Badge>
-                        <button className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc]">
-                          <Zap className="size-3.5 text-[#64748b]" />
-                          Test
-                        </button>
-                        <button className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc]">
-                          <Plus className="size-3.5 text-[#64748b]" />
-                          Add Endpoint
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </SectionBlock>
-              </>
-            )}
+            {section === "api" && <ApiAccessSection createKeySignal={createKeySignal} canManage={canManage} />}
 
             {/* --------------------------- LANGUAGES --------------------------- */}
             {section === "languages" && (
@@ -1571,9 +1648,10 @@ export function Settings() {
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <Field label="API Base URL" className="sm:col-span-2">
                       <input
-                        className={cn(inputCls, "font-mono text-[12.5px]")}
+                        className={cn(inputCls, "font-mono text-[12.5px] text-[#64748b]")}
                         value={form.apiBaseUrl}
-                        onChange={(e) => set("apiBaseUrl", e.target.value)}
+                        readOnly
+                        aria-readonly
                       />
                     </Field>
                     <Field label="Webhook Retry Policy">
@@ -1888,7 +1966,70 @@ const quickActionIcons = {
   audit: { Icon: History, cls: "bg-[#f3e8ff] text-[#9333ea]" },
 } as const
 
+/** Downloads every page of a paged list, up to `limit` rows. */
+async function collectPages<T>(
+  load: (page: number) => Promise<{ items: T[]; total: number }>,
+  limit = 5000,
+): Promise<T[]> {
+  const rows: T[] = []
+  for (let page = 1; rows.length < limit; page += 1) {
+    const result = await load(page)
+    rows.push(...result.items)
+    if (result.items.length === 0 || rows.length >= result.total) break
+  }
+  return rows
+}
+
 function QuickActionsCard() {
+  const navigate = useNavigate()
+  const { toast } = useToast()
+  const { organization, can } = useAuth()
+  const [exporting, setExporting] = useState(false)
+
+  const exportData = async () => {
+    setExporting(true)
+    try {
+      const canReadSupport = can("conversations:read")
+      const [settings, conversations, tickets] = await Promise.all([
+        getSettings(),
+        canReadSupport
+          ? collectPages((page) => listConversations({ page, per_page: 200 }))
+          : Promise.resolve([]),
+        canReadSupport ? collectPages((page) => listTickets({ page, per_page: 200 })) : Promise.resolve([]),
+      ])
+      const payload = {
+        exported_at: new Date().toISOString(),
+        organization,
+        settings: settings.settings,
+        conversations,
+        tickets,
+      }
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" })
+      const href = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = href
+      link.download = `resolvex-${organization.slug}-${new Date().toISOString().slice(0, 10)}.json`
+      link.click()
+      URL.revokeObjectURL(href)
+      toast({
+        title: "Export downloaded",
+        description: `${conversations.length} conversations and ${tickets.length} tickets`,
+        variant: "success",
+      })
+    } catch (error) {
+      toast({ title: "Export failed", description: errorMessage(error), variant: "error" })
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const actions: Record<QuickAction["icon"], { run?: () => void; note?: string }> = {
+    export: { run: () => void exportData(), note: exporting ? "Preparing download…" : "Conversations, tickets and settings as JSON" },
+    delete: { note: "Not available yet" },
+    transfer: { run: () => navigate("/team?tab=members"), note: "Give another member the Owner role in Team" },
+    audit: { run: () => navigate("/team?tab=activity") },
+  }
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 14 }}
@@ -1907,7 +2048,10 @@ function QuickActionsCard() {
             return (
               <button
                 key={a.id}
-                className="flex w-full items-center gap-3 rounded-[12px] px-1.5 py-2.5 text-left transition-colors hover:bg-[#f8fafc]"
+                type="button"
+                onClick={actions[a.icon].run}
+                disabled={!actions[a.icon].run || (a.icon === "export" && exporting)}
+                className="flex w-full items-center gap-3 rounded-[12px] px-1.5 py-2.5 text-left transition-colors hover:bg-[#f8fafc] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-transparent"
               >
                 <span
                   className={cn(
@@ -1926,7 +2070,7 @@ function QuickActionsCard() {
                   >
                     {a.title}
                   </span>
-                  <span className="block truncate text-[11.5px] text-[#94a3b8]">{a.sub}</span>
+                  <span className="block truncate text-[11.5px] text-[#94a3b8]">{actions[a.icon].note ?? a.sub}</span>
                 </span>
                 <ChevronRight className="size-4 shrink-0 text-[#cbd5e1]" />
               </button>

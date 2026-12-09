@@ -160,10 +160,88 @@ export interface Conversation {
   started_at: string
   last_message_at: string
   ended_at: string | null
+  /** Present on list rows; null when the visitor never shared a name. */
+  contact_name?: string | null
+}
+
+export interface Contact {
+  id: string
+  visitor_id: string
+  name: string | null
+  email: string | null
+  phone: string | null
+  attributes: Record<string, unknown>
+  last_seen_at: string
 }
 
 export interface ConversationDetail extends Conversation {
+  contact: Contact | null
   messages: Message[]
+}
+
+export interface NamedCount {
+  name: string
+  count: number
+}
+
+export interface ConversationStats {
+  days: number
+  total: number
+  open: number
+  handed_off: number
+  resolved: number
+  resolved_by_ai: number
+  resolved_by_human: number
+  avg_response_ms: number | null
+  daily: { date: string; conversations: number; handoffs: number; resolved_by_ai: number }[]
+  top_intents: NamedCount[]
+  channels: NamedCount[]
+}
+
+export type TicketStatus = "open" | "pending" | "resolved" | "closed"
+export type TicketPriority = "low" | "medium" | "high" | "urgent"
+
+export interface Ticket {
+  id: string
+  number: number
+  conversation_id: string | null
+  contact_id: string | null
+  subject: string
+  description: string
+  priority: TicketPriority
+  status: TicketStatus
+  assignee_user_id: string | null
+  /** A user id, or "ai" when the chat runtime created it. */
+  created_by: string
+  tags: string[]
+  created_at: string
+  updated_at: string
+  channel: string | null
+  contact_name: string | null
+  contact_email: string | null
+  contact_phone: string | null
+}
+
+export interface TicketList {
+  items: Ticket[]
+  total: number
+  page: number
+  per_page: number
+}
+
+export interface TicketStats {
+  total: number
+  by_status: Record<TicketStatus, number>
+  by_priority: Record<TicketPriority, number>
+  daily: { date: string; created: number; resolved: number }[]
+}
+
+export interface PhoneNumber {
+  id: string
+  e164: string
+  agent_id: string | null
+  label: string | null
+  created_at: string
 }
 
 export interface ConversationList {
@@ -198,6 +276,18 @@ export interface Call {
   duration_sec: number
   disposition: string | null
   summary: string | null
+}
+
+export interface CallTranscriptEntry {
+  role: string
+  text: string
+  at?: string
+}
+
+export interface CallDetailResponse {
+  call: Call
+  transcript: CallTranscriptEntry[]
+  recording_url: string | null
 }
 
 export interface VoiceSession {

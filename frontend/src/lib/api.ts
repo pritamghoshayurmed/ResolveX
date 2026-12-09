@@ -1,5 +1,13 @@
 import type {
   AcceptInvitationResult,
+  ApiKey,
+  ApiKeyWithSecret,
+  NotificationList,
+  SessionsInfo,
+  Webhook,
+  WebhookEventType,
+  WebhookTestResult,
+  WebhookWithSecret,
   ApiOrganization,
   AuditLog,
   AuditLogList,
@@ -201,6 +209,84 @@ export function listAuditLogs(params: { page?: number; per_page?: number } = {})
 
 export async function listAllAuditLogs(): Promise<AuditLog[]> {
   return (await listAuditLogs({ per_page: 200 })).items
+}
+
+/* ---------------------------------------------------------------- API keys */
+
+export function listApiKeys(): Promise<ApiKey[]> {
+  return http.get<ApiKey[]>("/v1/api-keys")
+}
+
+export function createApiKey(name: string): Promise<ApiKeyWithSecret> {
+  return http.post<ApiKeyWithSecret>("/v1/api-keys", { name })
+}
+
+export function rotateApiKey(keyId: string): Promise<ApiKeyWithSecret> {
+  return http.post<ApiKeyWithSecret>(`/v1/api-keys/${keyId}/rotate`)
+}
+
+export function revokeApiKey(keyId: string): Promise<ApiKey> {
+  return http.delete<ApiKey>(`/v1/api-keys/${keyId}`)
+}
+
+/* ---------------------------------------------------------------- webhooks */
+
+export function listWebhooks(): Promise<Webhook[]> {
+  return http.get<Webhook[]>("/v1/webhooks")
+}
+
+export function listWebhookEventTypes(): Promise<WebhookEventType[]> {
+  return http.get<WebhookEventType[]>("/v1/webhooks/event-types")
+}
+
+export function createWebhook(input: {
+  url: string
+  description?: string
+  events: string[]
+}): Promise<WebhookWithSecret> {
+  return http.post<WebhookWithSecret>("/v1/webhooks", input)
+}
+
+export function updateWebhook(
+  webhookId: string,
+  input: { url?: string; description?: string; events?: string[]; status?: "active" | "disabled" },
+): Promise<Webhook> {
+  return http.patch<Webhook>(`/v1/webhooks/${webhookId}`, input)
+}
+
+export function rollWebhookSecret(webhookId: string): Promise<WebhookWithSecret> {
+  return http.post<WebhookWithSecret>(`/v1/webhooks/${webhookId}/roll-secret`)
+}
+
+export function testWebhook(webhookId: string): Promise<WebhookTestResult> {
+  return http.post<WebhookTestResult>(`/v1/webhooks/${webhookId}/test`)
+}
+
+export function deleteWebhook(webhookId: string): Promise<void> {
+  return http.delete(`/v1/webhooks/${webhookId}`)
+}
+
+/* ---------------------------------------------------------------- notifications & sessions */
+
+export function listNotifications(limit = 20, signal?: AbortSignal): Promise<NotificationList> {
+  return http.get<NotificationList>("/v1/notifications", { query: { limit }, signal })
+}
+
+export function markNotificationsRead(): Promise<void> {
+  return http.post<void>("/v1/notifications/read")
+}
+
+export function getSessions(): Promise<SessionsInfo> {
+  return http.get<SessionsInfo>("/v1/sessions")
+}
+
+/** Signs out every device, including this one. */
+export async function signOutEverywhere(): Promise<void> {
+  try {
+    await http.delete("/v1/sessions")
+  } finally {
+    clearAccessToken()
+  }
 }
 
 /* ---------------------------------------------------------------- helpers */

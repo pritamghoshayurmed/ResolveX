@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react"
-import { Link } from "react-router-dom"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Link, useNavigate } from "react-router-dom"
 import {
   ArrowDown,
   ArrowUp,
   Bot,
+  Check,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -37,17 +38,15 @@ import { SelectMenu } from "@/components/ui/select-menu"
 import { Switch } from "@/components/ui/switch"
 import { Area, AreaChart } from "recharts"
 import {
-  callKpis,
-  voiceAgentConfig,
   waveform,
   type CallDetail,
   type CallOutcome,
   type CallRecord,
 } from "@/data/callsDetail"
 import { useSupportData } from "@/hooks/use-support-data"
-import { errorMessage } from "@/lib/api"
-import { listAgents, listCalls, toggleAgent } from "@/lib/support-api"
-import type { Agent, Call as SupportCall } from "@/lib/support-types"
+import { errorMessage, getSettingsSection } from "@/lib/api"
+import { getCall, listAgents, listCalls, listPhoneNumbers, toggleAgent } from "@/lib/support-api"
+import type { Agent, Call as SupportCall, CallDetailResponse, PhoneNumber } from "@/lib/support-types"
 import { cn } from "@/lib/utils"
 
 /* ---------------------------------- helpers ---------------------------------- */
@@ -125,7 +124,27 @@ function toCallRecord(call: SupportCall): CallRecord {
   }
 }
 
-function toCallDetail(call: SupportCall): CallDetail {
+const CUSTOMER_ROLES = new Set(["user", "customer", "caller", "human"])
+
+/** Transcript entries as "m:ss into the call" turns. */
+function toTranscript(call: SupportCall, entries: CallDetailResponse["transcript"]): CallDetail["transcript"] {
+  const start = new Date(call.started_at).getTime()
+  return entries
+    .filter((entry) => entry.text)
+    .map((entry) => {
+      const offset = entry.at ? Math.max(0, Math.round((new Date(entry.at).getTime() - start) / 1000)) : null
+      return {
+        from: CUSTOMER_ROLES.has(entry.role.toLowerCase()) ? ("customer" as const) : ("ai" as const),
+        time: offset === null ? "" : `${Math.floor(offset / 60)}:${String(offset % 60).padStart(2, "0")}`,
+        text: entry.text,
+      }
+    })
+}
+
+function toCallDetail(call: SupportCall, loaded?: CallDetailResponse | null): CallDetail & {
+  recordingUrl: string | null
+  conversationId: string | null
+} {
   const outcome = callOutcome(call)
   const summary = (call.summary ?? "No call summary was generated.")
     .split(/(?<=[.!?])\s+/)
@@ -145,7 +164,9 @@ function toCallDetail(call: SupportCall): CallDetail {
     intentTone: outcome === "missed" ? "red" : outcome === "human_transfer" ? "purple" : "blue",
     duration: durationLabel(call.duration_sec),
     durationSec: call.duration_sec,
-    transcript: [],
+    transcript: loaded ? toTranscript(call, loaded.transcript) : [],
+    recordingUrl: loaded?.recording_url ?? null,
+    conversationId: call.conversation_id,
     summary,
     insights: [
       { label: "Status", value: call.status, tone: "bg-[#eff6ff] text-[#2563eb]" },
@@ -168,8 +189,18 @@ export function Calls() {
   const [actionError, setActionError] = useState("")
 
   const callsData = useSupportData("calls", async (signal) => {
-    const [calls, agents] = await Promise.all([listCalls(100, signal), listAgents(signal)])
-    return { calls, voiceAgent: agents.find((agent) => agent.type === "voice") }
+    const [calls, agents, numbers, workspace] = await Promise.all([
+      listCalls(500, signal),
+      listAgents(signal),
+      listPhoneNumbers(signal).catch(() => [] as PhoneNumber[]),
+      getSettingsSection("workspace").catch(() => null),
+    ])
+    return {
+      calls,
+      voiceAgent: agents.find((agent) => agent.type === "voice"),
+      numbers,
+      businessHours: typeof workspace?.values.businessHours === "string" ? workspace.values.businessHours : null,
+    }
   })
 
   const calls = callsData.data?.calls ?? []
@@ -179,7 +210,26 @@ export function Calls() {
 
   const selected = recentCalls.find((call) => call.id === selectedId) ?? recentCalls[0]
   const selectedCall = calls.find((call) => call.id === selected?.id)
-  const detail = selectedCall ? toCallDetail(selectedCall) : null
+  const [loadedDetail, setLoadedDetail] = useState<CallDetailResponse | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+
+  useEffect(() => {
+    if (!selectedCall?.id) return
+    const controller = new AbortController()
+    setLoadedDetail(null)
+    setDetailLoading(true)
+    getCall(selectedCall.id, controller.signal)
+      .then((result) => setLoadedDetail(result))
+      .catch(() => undefined)
+      .finally(() => {
+        if (!controller.signal.aborted) setDetailLoading(false)
+      })
+    return () => controller.abort()
+  }, [selectedCall?.id])
+
+  const detail = selectedCall
+    ? toCallDetail(selectedCall, loadedDetail?.call.id === selectedCall.id ? loadedDetail : null)
+    : null
 
   useEffect(() => {
     if (!selectedId && recentCalls[0]) setSelectedId(recentCalls[0].id)
@@ -200,27 +250,6 @@ export function Calls() {
 
   const countOutcome = (outcome: CallOutcome) =>
     recentCalls.filter((call) => call.outcome === outcome).length
-  const averageDuration = recentCalls.length
-    ? Math.round(recentCalls.reduce((total, call) => total + call.durationSec, 0) / recentCalls.length)
-    : 0
-  const kpis = callKpis.map((kpi) => {
-    if (kpi.id === "total") return { ...kpi, display: String(recentCalls.length), value: recentCalls.length, deltaPct: 0 }
-    if (kpi.id === "resolved") {
-      const value = countOutcome("ai_resolved")
-      return { ...kpi, display: String(value), value, deltaPct: 0 }
-    }
-    if (kpi.id === "transfer") {
-      const value = countOutcome("human_transfer")
-      return { ...kpi, display: String(value), value, deltaPct: 0 }
-    }
-    return {
-      ...kpi,
-      display: durationLabel(averageDuration),
-      value: averageDuration,
-      deltaPct: 0,
-    }
-  })
-
   const callVolume = useMemo(() => {
     const buckets = new Map<string, { date: string; aiRes: number; transfer: number }>()
     for (let offset = 29; offset >= 0; offset -= 1) {
@@ -242,6 +271,8 @@ export function Calls() {
     }
     return Array.from(buckets.values())
   }, [calls])
+
+  const kpis = useMemo(() => buildCallKpis(calls), [calls])
 
   const tabCounts: { key: CallsTab; label: string; count: number }[] = [
     { key: "all", label: "All Calls", count: recentCalls.length },
@@ -331,6 +362,9 @@ export function Calls() {
             online={agentOnline}
             configured={Boolean(voiceAgent)}
             onToggle={changeAgentOnline}
+            agent={voiceAgent ?? null}
+            numbers={callsData.data?.numbers ?? []}
+            businessHours={callsData.data?.businessHours ?? null}
           />
         </div>
 
@@ -480,7 +514,7 @@ export function Calls() {
             </Panel>
           </motion.div>
 
-          <CallDetailsPanel detail={detail} />
+          <CallDetailsPanel detail={detail} loading={detailLoading} />
         </div>
       </div>
     </div>
@@ -514,11 +548,73 @@ const kpiIcons: Record<string, typeof Phone> = {
   duration: Clock,
 }
 
+interface CallKpi {
+  id: "total" | "resolved" | "transfer" | "duration"
+  title: string
+  display: string
+  value: number
+  /** Last 15 days vs the 15 before; null when there is nothing to compare. */
+  deltaPct: number | null
+  /** Whether a rise is good news for this metric. */
+  upIsGood: boolean
+  tone: keyof typeof toneStyles
+  sparkline: number[]
+}
+
+/** KPIs over the last 30 days of calls, with daily sparklines and a 15-day comparison. */
+function buildCallKpis(calls: SupportCall[]): CallKpi[] {
+  const dayMs = 86_400_000
+  const now = Date.now()
+  const daily = Array.from({ length: 30 }, () => ({ total: 0, resolved: 0, transfer: 0, durationSum: 0 }))
+  for (const call of calls) {
+    const age = Math.floor((now - new Date(call.started_at).getTime()) / dayMs)
+    if (age < 0 || age >= 30) continue
+    const bucket = daily[29 - age]
+    const outcome = callOutcome(call)
+    bucket.total += 1
+    if (outcome === "ai_resolved") bucket.resolved += 1
+    if (outcome === "human_transfer") bucket.transfer += 1
+    bucket.durationSum += call.duration_sec
+  }
+  const sum = (from: number, to: number, pick: (d: (typeof daily)[number]) => number) =>
+    daily.slice(from, to).reduce((total, d) => total + pick(d), 0)
+  const delta = (previous: number, recent: number) =>
+    previous > 0 ? Math.round(((recent - previous) / previous) * 1000) / 10 : null
+  const avg = (from: number, to: number) => {
+    const count = sum(from, to, (d) => d.total)
+    return count ? sum(from, to, (d) => d.durationSum) / count : 0
+  }
+  const count = (key: "total" | "resolved" | "transfer") => ({
+    value: sum(0, 30, (d) => d[key]),
+    deltaPct: delta(sum(0, 15, (d) => d[key]), sum(15, 30, (d) => d[key])),
+    sparkline: daily.map((d) => d[key]),
+  })
+  const total = count("total")
+  const resolved = count("resolved")
+  const transfer = count("transfer")
+  const avgDuration = Math.round(avg(0, 30))
+  return [
+    { id: "total", title: "Total Calls", display: String(total.value), upIsGood: true, tone: "green", ...total },
+    { id: "resolved", title: "AI Resolved", display: String(resolved.value), upIsGood: true, tone: "green", ...resolved },
+    { id: "transfer", title: "Transferred to Human", display: String(transfer.value), upIsGood: false, tone: "purple", ...transfer },
+    {
+      id: "duration",
+      title: "Avg. Call Duration",
+      value: avgDuration,
+      display: durationLabel(avgDuration),
+      deltaPct: avg(0, 15) > 0 ? delta(avg(0, 15), avg(15, 30)) : null,
+      upIsGood: false,
+      tone: "blue",
+      sparkline: daily.map((d) => (d.total ? Math.round(d.durationSum / d.total) : 0)),
+    },
+  ]
+}
+
 function CallMetricCard({
   kpi,
   index: _index,
 }: {
-  kpi: (typeof callKpis)[number]
+  kpi: CallKpi
   index: number
 }) {
   const t = toneStyles[kpi.tone]
@@ -558,15 +654,30 @@ function CallMetricCard({
         </div>
       </div>
       <p className="mt-2 flex items-center gap-1 text-[11.5px]">
-        <span className={cn("inline-flex items-center gap-0.5 font-medium", kpi.good ? "text-[#16a34a]" : "text-[#dc2626]")}>
-          {kpi.direction === "up" ? (
-            <ArrowUp className="size-3" strokeWidth={2.3} />
-          ) : (
-            <ArrowDown className="size-3" strokeWidth={2.3} />
-          )}
-          {kpi.deltaPct}%
-        </span>
-        <span className="text-[#6b7280]">vs last month</span>
+        {kpi.deltaPct === null ? (
+          <span className="text-[#6b7280]">Last 30 days</span>
+        ) : (
+          <>
+            <span
+              className={cn(
+                "inline-flex items-center gap-0.5 font-medium",
+                kpi.deltaPct === 0
+                  ? "text-[#6b7280]"
+                  : kpi.deltaPct > 0 === kpi.upIsGood
+                    ? "text-[#16a34a]"
+                    : "text-[#dc2626]",
+              )}
+            >
+              {kpi.deltaPct >= 0 ? (
+                <ArrowUp className="size-3" strokeWidth={2.3} />
+              ) : (
+                <ArrowDown className="size-3" strokeWidth={2.3} />
+              )}
+              {Math.abs(kpi.deltaPct)}%
+            </span>
+            <span className="text-[#6b7280]">vs previous 15 days</span>
+          </>
+        )}
       </p>
     </div>
   )
@@ -767,15 +878,59 @@ function VoiceAgentStatus({
   online,
   configured,
   onToggle,
+  agent,
+  numbers,
+  businessHours,
 }: {
   online: boolean
   configured: boolean
   onToggle: () => void
+  agent: Agent | null
+  numbers: PhoneNumber[]
+  businessHours: string | null
 }) {
+  const navigate = useNavigate()
+  const [copied, setCopied] = useState(false)
   const rowIcons: Record<string, typeof Clock> = {
     clock: Clock,
     phone: Phone,
     shield: ShieldCheck,
+  }
+  const number = numbers.find((n) => agent && n.agent_id === agent.id) ?? numbers[0] ?? null
+  const escalation = agent?.draft_config.escalation
+  const transfer = agent?.draft_config.voice?.transfer
+  const rows = [
+    {
+      icon: "clock",
+      title: "Business Hours",
+      sub: businessHours ?? "Not set (Settings → Channels)",
+      to: "/settings?section=channels",
+    },
+    {
+      icon: "phone",
+      title: "Call Handling",
+      sub: !agent ? "No voice agent yet" : online ? "AI answers and handles calls" : "Voice agent is paused",
+      to: "/voice-agent",
+    },
+    {
+      icon: "shield",
+      title: "Escalation Rules",
+      sub:
+        transfer?.enabled && transfer.phone_number
+          ? `Transfer to ${transfer.phone_number}${escalation?.enabled ? " when confidence is low" : ""}`
+          : escalation?.enabled
+            ? `Hand off below ${Math.round((escalation.confidence_threshold ?? 0) * 100)}% confidence`
+            : "No escalation configured",
+      to: "/voice-agent",
+    },
+  ]
+
+  const copyNumber = () => {
+    if (!number) return
+    void navigator.clipboard?.writeText(number.e164).then(() => {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    })
   }
 
   return (
@@ -810,28 +965,34 @@ function VoiceAgentStatus({
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1.5">
                 <span className="truncate text-[14px] font-semibold text-[#0f172a]">
-                  {voiceAgentConfig.number}
+                  {number?.e164 ?? "No phone number"}
                 </span>
-                <button
-                  aria-label="Copy phone number"
-                  className="flex size-6 items-center justify-center rounded-md text-[#94a3b8] transition-colors hover:bg-[#f1f5f9] hover:text-[#475569]"
-                >
-                  <Copy className="size-3.5" />
-                </button>
+                {number && (
+                  <button
+                    type="button"
+                    onClick={copyNumber}
+                    aria-label="Copy phone number"
+                    className="flex size-6 items-center justify-center rounded-md text-[#94a3b8] transition-colors hover:bg-[#f1f5f9] hover:text-[#475569]"
+                  >
+                    {copied ? <Check className="size-3.5 text-[#16a34a]" /> : <Copy className="size-3.5" />}
+                  </button>
+                )}
               </span>
               <span className="mt-0.5 block truncate text-[12px] text-[#94a3b8]">
-                {voiceAgentConfig.label}
+                {number ? (number.label ?? "Support number") : "Add a number to receive calls"}
               </span>
             </span>
           </div>
 
           {/* Config rows */}
           <div className="mt-1.5">
-            {voiceAgentConfig.rows.map((row, i) => {
+            {rows.map((row, i) => {
               const Icon = rowIcons[row.icon]
               return (
                 <button
                   key={row.title}
+                  type="button"
+                  onClick={() => navigate(row.to)}
                   className={cn(
                     "flex w-full items-center gap-3 border-b border-[#eef1f6] py-3 text-left transition-colors last:border-b-0 hover:bg-[#f8fafc]",
                     i === 0 && "mt-1",
@@ -856,31 +1017,38 @@ function VoiceAgentStatus({
 
 /* ------------------------------- call details ------------------------------- */
 
-function CallDetailsPanel({ detail }: { detail: CallDetail | null }) {
+function CallDetailsPanel({
+  detail,
+  loading,
+}: {
+  detail: (CallDetail & { recordingUrl: string | null; conversationId: string | null }) | null
+  loading: boolean
+}) {
   const [tab, setTab] = useState("Transcript")
   const [playing, setPlaying] = useState(false)
   const [progress, setProgress] = useState(0)
   const [speed, setSpeed] = useState("1x")
+  const [audioSeconds, setAudioSeconds] = useState<number | null>(null)
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const recordingUrl = detail?.recordingUrl ?? null
+
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    if (playing) void audio.play().catch(() => setPlaying(false))
+    else audio.pause()
+  }, [playing, recordingUrl])
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.playbackRate = Number.parseFloat(speed)
+  }, [speed, recordingUrl])
 
   useEffect(() => {
     setPlaying(false)
     setProgress(0)
+    setAudioSeconds(null)
     setTab("Transcript")
-  }, [detail?.phone, detail?.intent])
-
-  useEffect(() => {
-    if (!playing || !detail) return
-    const id = setInterval(() => {
-      setProgress((p) => {
-        if (p >= 100) {
-          setPlaying(false)
-          return 100
-        }
-        return p + 100 / (detail.durationSec * 2)
-      })
-    }, 500)
-    return () => clearInterval(id)
-  }, [playing, detail])
+  }, [detail?.phone, detail?.intent, detail?.date, detail?.time])
 
   if (!detail) {
     return (
@@ -892,7 +1060,7 @@ function CallDetailsPanel({ detail }: { detail: CallDetail | null }) {
 
   const outcome = outcomeMeta[detail.outcome]
   const playedBars = Math.round((progress / 100) * waveform.length)
-  const totalSec = detail.durationSec
+  const totalSec = Math.round(audioSeconds ?? detail.durationSec)
   const curSec = Math.round((progress / 100) * totalSec)
   const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 
@@ -902,12 +1070,14 @@ function CallDetailsPanel({ detail }: { detail: CallDetail | null }) {
         <PanelHeader
           title="Call Details"
           action={
-            <Link
-              to="/conversations"
-              className="text-[12.5px] font-medium text-[#2563eb] hover:underline"
-            >
-              View in Conversation
-            </Link>
+            detail.conversationId ? (
+              <Link
+                to={`/conversations?id=${detail.conversationId}`}
+                className="text-[12.5px] font-medium text-[#2563eb] hover:underline"
+              >
+                View in Conversation
+              </Link>
+            ) : undefined
           }
         />
 
@@ -940,10 +1110,30 @@ function CallDetailsPanel({ detail }: { detail: CallDetail | null }) {
 
           {/* Audio player */}
           <div className="mt-4 flex items-center gap-3">
+            {recordingUrl && (
+              <audio
+                ref={audioRef}
+                key={recordingUrl}
+                src={recordingUrl}
+                preload="metadata"
+                onLoadedMetadata={(e) =>
+                  setAudioSeconds(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : null)
+                }
+                onTimeUpdate={(e) => {
+                  const audio = e.currentTarget
+                  if (audio.duration > 0) setProgress((audio.currentTime / audio.duration) * 100)
+                }}
+                onEnded={() => setPlaying(false)}
+                className="hidden"
+              />
+            )}
             <button
+              type="button"
               onClick={() => setPlaying((p) => !p)}
+              disabled={!recordingUrl}
+              title={recordingUrl ? undefined : loading ? "Loading call…" : "No recording for this call"}
               aria-label={playing ? "Pause recording" : "Play recording"}
-              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#2563eb] text-white transition-colors hover:bg-[#1d4ed8]"
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#2563eb] text-white transition-colors hover:bg-[#1d4ed8] disabled:cursor-not-allowed disabled:bg-[#cbd5e1]"
             >
               {playing ? (
                 <Pause className="size-4 fill-current" />
@@ -1000,7 +1190,7 @@ function CallDetailsPanel({ detail }: { detail: CallDetail | null }) {
               <div className="space-y-3.5">
                 {detail.transcript.length === 0 && (
                   <p className="py-8 text-center text-[12.5px] text-[#94a3b8]">
-                    No transcript is available for this call yet.
+                    {loading ? "Loading transcript…" : "No transcript is available for this call yet."}
                   </p>
                 )}
                 {detail.transcript.map((turn, i) => (

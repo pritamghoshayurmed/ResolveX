@@ -49,6 +49,19 @@ public class RefreshTokenStore {
                 .param(tokenHash).update();
     }
 
+    /** Signed-in devices: rotation families that still hold a live token. */
+    public long countActiveFamilies(UUID userId) {
+        return jdbc.sql("""
+                        select count(distinct family_id) from refresh_tokens
+                        where user_id = ? and revoked_at is null and expires_at > now()""")
+                .param(userId).query(Long.class).single();
+    }
+
+    public int revokeAllForUser(UUID userId) {
+        return jdbc.sql("update refresh_tokens set revoked_at = now() where user_id = ? and revoked_at is null")
+                .param(userId).update();
+    }
+
     public int purgeExpired() {
         return jdbc.sql("delete from refresh_tokens where expires_at < now() - interval '1 day'").update();
     }

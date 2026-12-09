@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { useSearchParams } from "react-router-dom"
 import {
   BarChart3,
   Check,
@@ -205,7 +206,13 @@ function describeAudit(entry: AuditLog): string {
 
 export function Team() {
   const { user, organization, role: currentRole, can } = useAuth()
-  const [tab, setTab] = useState<Tab>("members")
+  const [searchParams] = useSearchParams()
+  const [tab, setTab] = useState<Tab>(() => {
+    const requested = searchParams.get("tab")
+    return requested === "roles" || requested === "activity" || requested === "departments" || requested === "settings"
+      ? requested
+      : "members"
+  })
   const [query, setQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [roleFilter, setRoleFilter] = useState("All roles")

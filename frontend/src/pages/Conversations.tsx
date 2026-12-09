@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Link } from "react-router-dom"
+import { Link, useSearchParams } from "react-router-dom"
 import type { ComponentType } from "react"
 import {
   Archive,
@@ -51,7 +51,7 @@ import type {
   ConversationDetail as SupportConversationDetail,
   Message as SupportMessage,
 } from "@/lib/support-types"
-import { formatRelativeTime } from "@/lib/utils"
+import { formatRelativeTime, getInitials } from "@/lib/utils"
 import { cn } from "@/lib/utils"
 import { LogoMark } from "@/components/layout/Sidebar"
 import type { Channel, Conversation, TicketStatus } from "@/types"
@@ -101,27 +101,12 @@ function conversationChannel(channel: string): Channel {
   return "chat"
 }
 
-const visitorNames = [
-  "Rahul Mehta",
-  "Ananya Verma",
-  "Vikram Singh",
-  "Priya Nair",
-  "Karan Malhotra",
-  "Sneha Patel",
-  "Arjun Kapoor",
-  "Meera Iyer",
-  "Rohan Desai",
-  "Divya Joshi",
-  "Siddharth Rao",
-  "Neha Gupta",
-]
-
-function customerNameForId(id: string): string {
-  let hash = 0
-  for (let i = 0; i < id.length; i += 1) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0
-  }
-  return visitorNames[hash % visitorNames.length]
+/** The contact's real name when they shared one; otherwise a stable short visitor label. */
+function customerName(item: SupportConversationDetail | SupportConversation): string {
+  const detailName = "contact" in item ? (item.contact?.name ?? item.contact?.email) : null
+  const name = item.contact_name ?? detailName
+  if (name) return name
+  return `Visitor ${(item.contact_id ?? item.id).slice(0, 4).toUpperCase()}`
 }
 
 function toConversation(item: SupportConversationDetail | SupportConversation): Conversation {
@@ -129,7 +114,7 @@ function toConversation(item: SupportConversationDetail | SupportConversation): 
   return {
     tenantId: "live",
     id: item.id,
-    customerName: customerNameForId(item.id),
+    customerName: customerName(item),
     customerContact: subject,
     channel: conversationChannel(item.channel),
     message: subject || `New ${conversationChannel(item.channel)} conversation`,
@@ -165,7 +150,7 @@ function messageCitations(message: SupportMessage): ThreadMessage["sources"] {
 function toThreadMessage(message: SupportMessage): ThreadMessage {
   return {
     id: message.id,
-    from: message.role === "user" ? "customer" : message.role === "agent" ? "you" : "ai",
+    from: message.role === "user" ? "customer" : message.role === "human" ? "you" : "ai",
     text: message.content,
     time: new Date(message.created_at).toLocaleTimeString("en-US", {
       hour: "numeric",
@@ -180,11 +165,12 @@ function toCustomerDetail(item: SupportConversationDetail): CustomerDetail {
     .flatMap((message) => messageCitations(message) ?? [])
     .slice(0, 5)
     .map((source) => ({ ...source, kind: source.kind === "pdf" ? ("pdf" as const) : ("doc" as const) }))
+  const name = customerName(item)
   return {
-    name: "Website visitor",
-    initials: "WV",
-    email: "Not provided",
-    phone: "Not provided",
+    name,
+    initials: getInitials(name),
+    email: item.contact?.email ?? "Not provided",
+    phone: item.contact?.phone ?? "Not provided",
     company: item.subject ?? "Website",
     location: "Unknown",
     customerType: "Website visitor",
@@ -219,7 +205,14 @@ type ListTab = "all" | "unresolved" | "mentions"
 export function Conversations() {
   const [tab, setTab] = useState<ListTab>("all")
   const [query, setQuery] = useState("")
-  const [activeId, setActiveId] = useState("")
+  const [searchParams] = useSearchParams()
+  const [activeId, setActiveId] = useState(searchParams.get("id") ?? "")
+
+  // Deep links from notifications and search: /conversations?id=<conversation id>
+  useEffect(() => {
+    const id = searchParams.get("id")
+    if (id) setActiveId(id)
+  }, [searchParams])
   const [channel, setChannel] = useState("All Channels")
   const [status, setStatus] = useState("All Status")
   const [draft, setDraft] = useState("")

@@ -4,6 +4,7 @@ import com.resolvex.common.security.CurrentUser;
 import com.resolvex.conversation.api.Dtos.ConversationDetail;
 import com.resolvex.conversation.api.Dtos.ConversationDto;
 import com.resolvex.conversation.api.Dtos.ConversationList;
+import com.resolvex.conversation.api.Dtos.ConversationStats;
 import com.resolvex.conversation.api.Dtos.CreateTicketRequest;
 import com.resolvex.conversation.api.Dtos.HandoffDto;
 import com.resolvex.conversation.api.Dtos.MessageDto;
@@ -11,6 +12,7 @@ import com.resolvex.conversation.api.Dtos.ReplyRequest;
 import com.resolvex.conversation.api.Dtos.ResolveRequest;
 import com.resolvex.conversation.api.Dtos.TicketDto;
 import com.resolvex.conversation.api.Dtos.TicketList;
+import com.resolvex.conversation.api.Dtos.TicketStats;
 import com.resolvex.conversation.api.Dtos.UpdateTicketRequest;
 import com.resolvex.conversation.store.ConversationStore.ConversationFilter;
 import com.resolvex.conversation.tickets.TicketService;
@@ -83,13 +85,26 @@ public class InboxController {
         return inbox.handoffs(CurrentUser.get().orgId(), status);
     }
 
+    @GetMapping("/v1/conversations/stats")
+    @PreAuthorize("@perm.has('conversations:read')")
+    public ConversationStats conversationStats(@RequestParam(required = false) Integer days) {
+        return inbox.stats(CurrentUser.get().orgId(), clampDays(days));
+    }
+
     @GetMapping("/v1/tickets")
     @PreAuthorize("@perm.has('conversations:read')")
     public TicketList tickets(@RequestParam(required = false) String status,
                               @RequestParam(required = false) String priority,
+                              @RequestParam(required = false) String q,
                               @RequestParam(required = false) Integer page,
                               @RequestParam(name = "per_page", required = false) Integer perPage) {
-        return tickets.list(CurrentUser.get().orgId(), status, priority, page, perPage);
+        return tickets.list(CurrentUser.get().orgId(), status, priority, q, page, perPage);
+    }
+
+    @GetMapping("/v1/tickets/stats")
+    @PreAuthorize("@perm.has('conversations:read')")
+    public TicketStats ticketStats(@RequestParam(required = false) Integer days) {
+        return tickets.stats(CurrentUser.get().orgId(), clampDays(days));
     }
 
     @PostMapping("/v1/tickets")
@@ -109,5 +124,9 @@ public class InboxController {
     @PreAuthorize("@perm.has('conversations:manage')")
     public TicketDto updateTicket(@PathVariable UUID id, @Valid @RequestBody UpdateTicketRequest request) {
         return tickets.update(CurrentUser.get(), id, request);
+    }
+
+    private static int clampDays(Integer days) {
+        return days == null ? 30 : Math.max(1, Math.min(days, 365));
     }
 }

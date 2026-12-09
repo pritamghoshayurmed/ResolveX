@@ -19,6 +19,7 @@ resolvex:
       - /v1/auth/login
       - /v1/auth/refresh
       - /v1/auth/logout
+      - /v1/auth/api-token
       - /.well-known/jwks.json
   accounts:
     # PKCS#8 PEM RSA private key used to sign access tokens. Generated on first start when missing.
@@ -31,3 +32,6 @@ resolvex:
     app-base-url: ${APP_BASE_URL:http://localhost:5173}
     invitation-ttl: ${INVITATION_TTL:7d}
     trial-days: ${TRIAL_DAYS:14}
+  webhooks:
+    # Allow webhook URLs on private/loopback addresses (local testing only; SSRF risk in production).
+    allow-private-urls: ${WEBHOOKS_ALLOW_PRIVATE_URLS:false}

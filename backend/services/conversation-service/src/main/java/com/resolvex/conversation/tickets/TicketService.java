@@ -10,9 +10,12 @@ import com.resolvex.common.web.Paging;
 import com.resolvex.conversation.api.Dtos.CreateTicketRequest;
 import com.resolvex.conversation.api.Dtos.TicketDto;
 import com.resolvex.conversation.api.Dtos.TicketList;
+import com.resolvex.conversation.api.Dtos.TicketStats;
 import com.resolvex.conversation.api.Dtos.UpdateTicketRequest;
 import com.resolvex.conversation.store.ConversationStore;
 import com.resolvex.conversation.store.TicketStore;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -32,11 +35,28 @@ public class TicketService {
     }
 
     @Transactional(readOnly = true)
-    public TicketList list(UUID orgId, String status, String priority, Integer page, Integer perPage) {
+    public TicketList list(UUID orgId, String status, String priority, String query, Integer page,
+                           Integer perPage) {
         int p = Paging.page(page);
         int size = Paging.perPage(perPage, 25);
-        return new TicketList(tickets.list(orgId, status, priority, size, Paging.offset(p, size)),
-                tickets.count(orgId, status, priority), p, size);
+        return new TicketList(tickets.list(orgId, status, priority, query, size, Paging.offset(p, size)),
+                tickets.count(orgId, status, priority, query), p, size);
+    }
+
+    @Transactional(readOnly = true)
+    public TicketStats stats(UUID orgId, int days) {
+        Map<String, Long> byStatus = new LinkedHashMap<>();
+        for (String status : List.of("open", "pending", "resolved", "closed")) {
+            byStatus.put(status, 0L);
+        }
+        byStatus.putAll(tickets.countBy(orgId, "status"));
+        Map<String, Long> byPriority = new LinkedHashMap<>();
+        for (String priority : List.of("low", "medium", "high", "urgent")) {
+            byPriority.put(priority, 0L);
+        }
+        byPriority.putAll(tickets.countBy(orgId, "priority"));
+        long total = byStatus.values().stream().mapToLong(Long::longValue).sum();
+        return new TicketStats(total, byStatus, byPriority, tickets.daily(orgId, days));
     }
 
     @Transactional(readOnly = true)
@@ -86,8 +106,8 @@ public class TicketService {
 
     private void created(UUID orgId, TicketDto ticket) {
         events.publish(Topics.CONVERSATIONS, EventTypes.TICKET_CREATED, orgId, ticket.id(), Map.of(
-                "ticket_id", ticket.id(), "number", ticket.number(), "priority", ticket.priority(),
-                "created_by", ticket.createdBy()));
+                "ticket_id", ticket.id(), "number", ticket.number(), "subject", ticket.subject(),
+                "priority", ticket.priority(), "created_by", ticket.createdBy()));
     }
 
     private static String truncate(String value, int max) {

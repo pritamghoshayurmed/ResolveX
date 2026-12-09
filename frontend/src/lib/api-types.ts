@@ -184,3 +184,77 @@ export interface PlanInfo {
   seats_limit: number | null
   features: string[]
 }
+
+/* ---------------------------------------------------------------- API keys & webhooks */
+
+export interface ApiKey {
+  id: string
+  name: string
+  masked_key: string
+  status: "active" | "revoked"
+  created_by_name: string | null
+  created_at: string
+  rotated_at: string | null
+  last_used_at: string | null
+  revoked_at: string | null
+}
+
+/** Only create and rotate return the full key; it is never shown again. */
+export interface ApiKeyWithSecret {
+  api_key: ApiKey
+  key: string
+}
+
+export interface Webhook {
+  id: string
+  url: string
+  description: string
+  events: string[]
+  status: "active" | "disabled"
+  created_at: string
+  last_delivery_at: string | null
+  last_status_code: number | null
+  last_error: string | null
+  failure_streak: number
+}
+
+/** Only create and roll-secret return the signing secret. */
+export interface WebhookWithSecret {
+  webhook: Webhook
+  secret: string
+}
+
+export interface WebhookEventType {
+  type: string
+  category: string
+  description: string
+}
+
+export interface WebhookTestResult {
+  ok: boolean
+  status_code: number | null
+  error: string | null
+  duration_ms: number
+}
+
+/* ---------------------------------------------------------------- notifications & sessions */
+
+export interface AppNotification {
+  id: string
+  type: string
+  category: "conversation" | "ticket" | "call" | "document" | "team"
+  title: string
+  detail: string
+  link: string | null
+  created_at: string
+  read: boolean
+}
+
+export interface NotificationList {
+  items: AppNotification[]
+  unread_count: number
+}
+
+export interface SessionsInfo {
+  active_sessions: number
+}

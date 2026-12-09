@@ -3,10 +3,13 @@ package com.resolvex.conversation.store;
 import com.resolvex.common.json.Db;
 import com.resolvex.conversation.api.Dtos.ContactDto;
 import com.resolvex.conversation.api.Dtos.ConversationDto;
+import com.resolvex.conversation.api.Dtos.DailyConversations;
 import com.resolvex.conversation.api.Dtos.HandoffDto;
 import com.resolvex.conversation.api.Dtos.MessageDto;
+import com.resolvex.conversation.api.Dtos.NamedCount;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +34,9 @@ public class ConversationStore {
 
     public record ConversationFilter(String status, String channel, String query, UUID assignedUserId) {
     }
+
+    private static final String LIST_FROM =
+            "conversations c left join contacts ct on ct.id = c.contact_id";
 
     private final JdbcClient jdbc;
 
@@ -101,13 +107,13 @@ public class ConversationStore {
 
     public long count(UUID orgId, ConversationFilter filter) {
         List<Object> params = new ArrayList<>();
-        return jdbc.sql("select count(*) from conversations c" + where(orgId, filter, params)).params(params)
+        return jdbc.sql("select count(*) from " + LIST_FROM + where(orgId, filter, params)).params(params)
                 .query(Long.class).single();
     }
 
     public List<ConversationDto> list(UUID orgId, ConversationFilter filter, int limit, int offset) {
         List<Object> params = new ArrayList<>();
-        String sql = "select c.* from conversations c" + where(orgId, filter, params)
+        String sql = "select c.*, ct.name as contact_name from " + LIST_FROM + where(orgId, filter, params)
                 + " order by c.last_message_at desc limit ? offset ?";
         params.add(limit);
         params.add(offset);
@@ -130,9 +136,11 @@ public class ConversationStore {
             params.add(f.assignedUserId());
         }
         if (f.query() != null && !f.query().isBlank()) {
-            sql.append(" and (c.subject ilike ? or exists (select 1 from messages m where m.conversation_id = c.id"
-                    + " and m.content ilike ?))");
+            sql.append(" and (c.subject ilike ? or ct.name ilike ? or ct.email ilike ?"
+                    + " or exists (select 1 from messages m where m.conversation_id = c.id and m.content ilike ?))");
             String like = Db.likePattern(f.query().trim());
+            params.add(like);
+            params.add(like);
             params.add(like);
             params.add(like);
         }
@@ -249,14 +257,84 @@ public class ConversationStore {
                 rs.getString("summary"), Db.instant(rs, "created_at"))).list();
     }
 
+    // ---------------------------------------------------------------- stats
+
+    public record Totals(long total, long open, long handedOff, long resolved, long resolvedByAi,
+                         long resolvedByHuman) {
+    }
+
+    public Totals totals(UUID orgId, int days) {
+        return jdbc.sql("""
+                        select count(*) as total,
+                               count(*) filter (where status in ('open', 'in_progress', 'handed_off')) as open,
+                               count(*) filter (where handoff_count > 0) as handed_off,
+                               count(*) filter (where status in ('resolved', 'closed')) as resolved,
+                               count(*) filter (where resolution = 'ai') as resolved_ai,
+                               count(*) filter (where resolution = 'human') as resolved_human
+                        from conversations where org_id = ? and started_at >= now() - make_interval(days => ?)""")
+                .params(orgId, days)
+                .query((rs, i) -> new Totals(rs.getLong("total"), rs.getLong("open"), rs.getLong("handed_off"),
+                        rs.getLong("resolved"), rs.getLong("resolved_ai"), rs.getLong("resolved_human")))
+                .single();
+    }
+
+    public Double avgResponseMs(UUID orgId, int days) {
+        return jdbc.sql("""
+                        select avg(latency_ms)::float8 from messages
+                        where org_id = ? and role = 'assistant' and latency_ms is not null
+                          and created_at >= now() - make_interval(days => ?)""")
+                .params(orgId, days).query(Double.class).optional().orElse(null);
+    }
+
+    public List<DailyConversations> daily(UUID orgId, int days) {
+        return jdbc.sql("""
+                        select d::date as day,
+                               count(c.id) as conversations,
+                               count(c.id) filter (where c.handoff_count > 0) as handoffs,
+                               count(c.id) filter (where c.resolution = 'ai') as resolved_ai
+                        from generate_series(current_date - (? - 1), current_date, interval '1 day') d
+                        left join conversations c on c.org_id = ? and c.started_at::date = d::date
+                        group by d order by d""")
+                .params(days, orgId)
+                .query((rs, i) -> new DailyConversations(rs.getObject("day", LocalDate.class),
+                        rs.getLong("conversations"), rs.getLong("handoffs"), rs.getLong("resolved_ai")))
+                .list();
+    }
+
+    /** Counts grouped by a fixed column name (intent or channel), most frequent first. */
+    public List<NamedCount> grouped(UUID orgId, int days, String column, int limit) {
+        if (!column.equals("intent") && !column.equals("channel")) {
+            throw new IllegalArgumentException(column);
+        }
+        return jdbc.sql("select " + column + " as name, count(*) as n from conversations"
+                        + " where org_id = ? and started_at >= now() - make_interval(days => ?)"
+                        + " and " + column + " is not null and " + column + " <> ''"
+                        + " group by " + column + " order by n desc limit ?")
+                .params(orgId, days, limit)
+                .query((rs, i) -> new NamedCount(rs.getString("name"), rs.getLong("n")))
+                .list();
+    }
+
     // ---------------------------------------------------------------- mapping
 
     static ConversationDto mapConversation(ResultSet rs, int row) throws SQLException {
+        String contactName = hasColumn(rs, "contact_name") ? rs.getString("contact_name") : null;
         return new ConversationDto(Db.uuid(rs, "id"), Db.uuid(rs, "org_id"), Db.uuid(rs, "agent_id"),
                 Db.uuid(rs, "widget_id"), Db.uuid(rs, "contact_id"), rs.getString("channel"), rs.getString("status"),
                 rs.getString("resolution"), Db.uuid(rs, "assigned_user_id"), rs.getString("subject"),
                 rs.getString("sentiment"), rs.getString("intent"), rs.getInt("message_count"),
-                Db.instant(rs, "started_at"), Db.instant(rs, "last_message_at"), Db.instant(rs, "ended_at"));
+                Db.instant(rs, "started_at"), Db.instant(rs, "last_message_at"), Db.instant(rs, "ended_at"),
+                contactName);
+    }
+
+    private static boolean hasColumn(ResultSet rs, String column) throws SQLException {
+        var meta = rs.getMetaData();
+        for (int i = 1; i <= meta.getColumnCount(); i++) {
+            if (column.equalsIgnoreCase(meta.getColumnLabel(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @SuppressWarnings("unchecked")

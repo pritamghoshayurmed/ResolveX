@@ -375,7 +375,7 @@ public class TeamService {
         var org = organizations.find(invitation.orgId()).orElseThrow();
         events.publish(Topics.ORGANIZATIONS, EventTypes.MEMBER_JOINED, org.id(), account.id(),
                 Map.of("org_id", org.id(), "user_id", account.id(), "membership_id", membershipId,
-                        "role_key", role.key()));
+                        "role_key", role.key(), "full_name", account.fullName()));
         events.audit(new AuditEvent(org.id(), account.id(), account.fullName(), account.email(), "member.joined",
                 "membership", membershipId.toString(), Map.of("role", role.name())));
         return new AcceptInvitationResult("You have joined " + org.name() + ".", OrganizationMapper.toDto(org),

@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -21,7 +22,7 @@ public final class Dtos {
     public record ConversationDto(UUID id, UUID orgId, UUID agentId, UUID widgetId, UUID contactId, String channel,
                                   String status, String resolution, UUID assignedUserId, String subject,
                                   String sentiment, String intent, int messageCount, Instant startedAt,
-                                  Instant lastMessageAt, Instant endedAt) {
+                                  Instant lastMessageAt, Instant endedAt, String contactName) {
     }
 
     public record ConversationDetail(UUID id, UUID orgId, UUID agentId, UUID widgetId, UUID contactId, String channel,
@@ -41,6 +42,19 @@ public final class Dtos {
     }
 
     public record ConversationList(List<ConversationDto> items, long total, int page, int perPage) {
+    }
+
+    public record NamedCount(String name, long count) {
+    }
+
+    public record DailyConversations(LocalDate date, long conversations, long handoffs, long resolvedByAi) {
+    }
+
+    /** Aggregates over conversations started in the last {@code days} days. */
+    public record ConversationStats(int days, long total, long open, long handedOff, long resolved,
+                                    long resolvedByAi, long resolvedByHuman, Double avgResponseMs,
+                                    List<DailyConversations> daily, List<NamedCount> topIntents,
+                                    List<NamedCount> channels) {
     }
 
     public record HandoffDto(UUID id, UUID conversationId, String reason, String status, UUID assignedUserId,
@@ -81,7 +95,15 @@ public final class Dtos {
 
     public record TicketDto(UUID id, long number, UUID conversationId, UUID contactId, String subject,
                             String description, String priority, String status, UUID assigneeUserId, String createdBy,
-                            List<String> tags, Instant createdAt, Instant updatedAt) {
+                            List<String> tags, Instant createdAt, Instant updatedAt, String channel,
+                            String contactName, String contactEmail, String contactPhone) {
+    }
+
+    public record DailyTickets(LocalDate date, long created, long resolved) {
+    }
+
+    public record TicketStats(long total, Map<String, Long> byStatus, Map<String, Long> byPriority,
+                              List<DailyTickets> daily) {
     }
 
     public record TicketList(List<TicketDto> items, long total, int page, int perPage) {

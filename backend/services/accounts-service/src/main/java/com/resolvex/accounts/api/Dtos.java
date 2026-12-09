@@ -3,7 +3,9 @@ package com.resolvex.accounts.api;
 import com.resolvex.common.web.Paging.PageMeta;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
@@ -131,5 +133,62 @@ public final class Dtos {
     }
 
     public record AuditLogList(List<AuditLogDto> items, PageMeta meta) {
+    }
+
+    // ---- API keys ----
+
+    public record ApiKeyDto(UUID id, String name, String maskedKey, String status, String createdByName,
+                            Instant createdAt, Instant rotatedAt, Instant lastUsedAt, Instant revokedAt) {
+    }
+
+    /** Returned only by create and rotate: {@code key} is the full secret and is never shown again. */
+    public record ApiKeyWithSecret(ApiKeyDto apiKey, String key) {
+    }
+
+    public record CreateApiKeyRequest(@NotBlank @Size(max = 80) String name) {
+    }
+
+    public record ApiTokenRequest(@Size(max = 200) String apiKey) {
+    }
+
+    public record ApiTokenResponse(String accessToken, String tokenType, long expiresIn) {
+    }
+
+    // ---- webhooks ----
+
+    public record WebhookDto(UUID id, String url, String description, List<String> events, String status,
+                             Instant createdAt, Instant lastDeliveryAt, Integer lastStatusCode, String lastError,
+                             int failureStreak) {
+    }
+
+    /** Returned only by create and roll-secret: {@code secret} signs every delivery (X-ResolveX-Signature). */
+    public record WebhookWithSecret(WebhookDto webhook, String secret) {
+    }
+
+    public record CreateWebhookRequest(@NotBlank @Size(max = 2000) String url, @Size(max = 200) String description,
+                                       @NotEmpty @Size(max = 30) List<@NotBlank @Size(max = 60) String> events) {
+    }
+
+    public record UpdateWebhookRequest(@Size(min = 1, max = 2000) String url, @Size(max = 200) String description,
+                                       @Size(min = 1, max = 30) List<@NotBlank @Size(max = 60) String> events,
+                                       @Pattern(regexp = "active|disabled") String status) {
+    }
+
+    public record WebhookEventType(String type, String category, String description) {
+    }
+
+    public record WebhookTestResult(boolean ok, Integer statusCode, String error, long durationMs) {
+    }
+
+    // ---- notifications & sessions ----
+
+    public record NotificationDto(UUID id, String type, String category, String title, String detail, String link,
+                                  Instant createdAt, boolean read) {
+    }
+
+    public record NotificationList(List<NotificationDto> items, long unreadCount) {
+    }
+
+    public record SessionsDto(long activeSessions) {
     }
 }

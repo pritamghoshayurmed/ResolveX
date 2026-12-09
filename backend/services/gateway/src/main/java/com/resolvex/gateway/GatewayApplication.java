@@ -37,7 +37,9 @@ public class GatewayApplication {
                 .route("accounts", r -> r.path("/v1/auth/**", "/v1/organization", "/v1/organization/**",
                                 "/v1/settings", "/v1/settings/**", "/v1/team/**", "/v1/roles", "/v1/roles/**",
                                 "/v1/permissions", "/v1/invitations", "/v1/invitations/**", "/v1/departments",
-                                "/v1/departments/**", "/v1/audit-logs", "/.well-known/jwks.json")
+                                "/v1/departments/**", "/v1/audit-logs", "/v1/api-keys", "/v1/api-keys/**",
+                                "/v1/webhooks", "/v1/webhooks/**", "/v1/notifications", "/v1/notifications/**",
+                                "/v1/sessions", "/v1/sessions/**", "/.well-known/jwks.json")
                         .uri(accounts))
                 .route("agents", r -> r.path("/v1/agents", "/v1/agents/**", "/v1/widgets", "/v1/widgets/**",
                                 "/v1/tools")

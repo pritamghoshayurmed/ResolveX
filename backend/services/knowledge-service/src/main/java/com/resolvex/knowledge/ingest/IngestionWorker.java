@@ -121,7 +121,8 @@ public class IngestionWorker {
                 store.markIndexed(documentId, finalText, finalText.getBytes(StandardCharsets.UTF_8).length,
                         finalMime, rows.size());
                 events.publish(Topics.KNOWLEDGE, EventTypes.DOCUMENT_INDEXED, doc.orgId(), documentId,
-                        Map.of("document_id", documentId, "kb_id", doc.kbId(), "chunk_count", rows.size()));
+                        Map.of("document_id", documentId, "kb_id", doc.kbId(), "title", doc.title(),
+                                "chunk_count", rows.size()));
                 events.usage(doc.orgId(), "embedding_tokens", totalTokens,
                         Map.of("model", embeddings.model(), "document_id", documentId));
                 events.audit(AuditEvent.system(doc.orgId(), "kb.document_indexed", "document", documentId,
@@ -137,7 +138,8 @@ public class IngestionWorker {
             tx.executeWithoutResult(status -> {
                 store.markStatus(documentId, "failed", reason.length() > 500 ? reason.substring(0, 500) : reason);
                 events.publish(Topics.KNOWLEDGE, EventTypes.DOCUMENT_FAILED, doc.orgId(), documentId,
-                        Map.of("document_id", documentId, "kb_id", doc.kbId(), "error", reason));
+                        Map.of("document_id", documentId, "kb_id", doc.kbId(), "title", doc.title(),
+                                "error", reason));
             });
         }
     }

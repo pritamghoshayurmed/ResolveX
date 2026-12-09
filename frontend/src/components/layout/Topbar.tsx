@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import {
   Bell,
   FileText,
+  Loader2,
+  MessageCircle,
   PanelLeft,
   PanelLeftClose,
   Phone,
@@ -19,8 +21,18 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown"
 import { useAuth } from "@/auth/AuthProvider"
-import { conversations, notifications } from "@/data/mockData"
-import { cn, formatRelativeTime } from "@/lib/utils"
+import { listNotifications, markNotificationsRead } from "@/lib/api"
+import type { AppNotification } from "@/lib/api-types"
+import { listConversations, listTickets } from "@/lib/support-api"
+import type { Conversation, Ticket as SupportTicket } from "@/lib/support-types"
+import { cn, formatTimestamp } from "@/lib/utils"
+
+const NOTIFICATION_POLL_MS = 30_000
+
+interface SearchResults {
+  conversations: Conversation[]
+  tickets: SupportTicket[]
+}
 
 const routeTitles: Record<string, string> = {
   "/dashboard": "Overview",
@@ -45,7 +57,7 @@ export function Topbar({
   sidebarCollapsed?: boolean
   onToggleSidebar?: () => void
 }) {
-  const { organization } = useAuth()
+  const { organization, can } = useAuth()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const [query, setQuery] = useState("")
@@ -70,15 +82,86 @@ export function Topbar({
     setKOpen(query.trim().length > 0)
   }, [query])
 
-  const results = query.trim()
-    ? conversations.filter((c) =>
-        `${c.customerName} ${c.message}`
-          .toLowerCase()
-          .includes(query.trim().toLowerCase()),
-      )
-    : []
+  /* ----------------------------------------------------------- search */
 
-  const unread = notifications.filter((n) => !n.read).length
+  const canSearch = can("conversations:read")
+  const [results, setResults] = useState<SearchResults>({ conversations: [], tickets: [] })
+  const [searching, setSearching] = useState(false)
+
+  useEffect(() => {
+    const q = query.trim()
+    if (!q || !canSearch) {
+      setResults({ conversations: [], tickets: [] })
+      return
+    }
+    const controller = new AbortController()
+    setSearching(true)
+    const timer = window.setTimeout(() => {
+      Promise.all([
+        listConversations({ q, per_page: 5 }, controller.signal).then((r) => r.items),
+        listTickets({ q, per_page: 5 }, controller.signal).then((r) => r.items),
+      ])
+        .then(([conversations, tickets]) => setResults({ conversations, tickets }))
+        .catch(() => {
+          if (!controller.signal.aborted) setResults({ conversations: [], tickets: [] })
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearching(false)
+        })
+    }, 250)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [query, canSearch])
+
+  const hasResults = results.conversations.length + results.tickets.length > 0
+
+  const go = (path: string) => {
+    setQuery("")
+    navigate(path)
+  }
+
+  /* ----------------------------------------------------- notifications */
+
+  const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [unread, setUnread] = useState(0)
+  const [notificationsError, setNotificationsError] = useState(false)
+  const loadingRef = useRef(false)
+
+  const loadNotifications = useCallback(async () => {
+    if (loadingRef.current) return
+    loadingRef.current = true
+    try {
+      const data = await listNotifications(15)
+      setNotifications(data.items)
+      setUnread(data.unread_count)
+      setNotificationsError(false)
+    } catch {
+      setNotificationsError(true)
+    } finally {
+      loadingRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadNotifications()
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadNotifications()
+    }, NOTIFICATION_POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [loadNotifications, organization.id])
+
+  const onNotificationsOpen = (open: boolean) => {
+    if (open) {
+      void loadNotifications()
+    } else if (unread > 0) {
+      // Everything that was visible has now been seen.
+      setUnread(0)
+      setNotifications((items) => items.map((n) => ({ ...n, read: true })))
+      void markNotificationsRead().catch(() => undefined)
+    }
+  }
 
   return (
     <header className="sticky top-0 z-30 flex h-[54px] shrink-0 items-center justify-between gap-4 border-b border-[#e5e7eb] bg-white px-4 sm:px-6">
@@ -140,7 +223,7 @@ export function Topbar({
           </div>
 
           <AnimatePresence>
-            {kOpen && results.length > 0 && (
+            {kOpen && (hasResults || searching || canSearch) && (
               <motion.div
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -149,29 +232,68 @@ export function Topbar({
                 className="absolute right-0 top-10.5 z-50 w-80 overflow-hidden rounded-xl border border-[#e5e7eb] bg-white shadow-[0_12px_32px_-8px_rgba(15,23,42,0.16)]"
                 role="listbox"
               >
-                <p className="px-3.5 pb-1.5 pt-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#9ca3af]">
-                  Conversations
-                </p>
-                {results.slice(0, 6).map((c) => (
+                {!hasResults && (
+                  <p className="flex items-center gap-2 px-3.5 py-3 text-[12.5px] text-[#6b7280]">
+                    {searching ? (
+                      <>
+                        <Loader2 className="size-3.5 animate-spin" /> Searching…
+                      </>
+                    ) : canSearch ? (
+                      "No conversations or tickets match."
+                    ) : (
+                      "You don't have access to search support data."
+                    )}
+                  </p>
+                )}
+                {results.conversations.length > 0 && (
+                  <p className="px-3.5 pb-1.5 pt-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#9ca3af]">
+                    Conversations
+                  </p>
+                )}
+                {results.conversations.map((c) => (
                   <button
                     key={c.id}
+                    type="button"
                     className="flex w-full items-center gap-3 px-3.5 py-2 text-left hover:bg-[#f8f9fa]"
-                    onClick={() => {
-                      setQuery("")
-                      navigate("/conversations")
-                    }}
+                    onClick={() => go(`/conversations?id=${c.id}`)}
                   >
-                    <Search className="size-3.5 shrink-0 text-[#9ca3af]" />
+                    <MessageCircle className="size-3.5 shrink-0 text-[#9ca3af]" />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] font-medium text-[#0f172a]">
-                        {c.customerName}
+                      <span className="block truncate text-[13px] font-medium text-[#0f172a]">
+                        {c.contact_name || "Website visitor"}
                       </span>
                       <span className="block truncate text-[12px] text-[#6b7280]">
-                        {c.message}
+                        {c.subject || "No subject yet"}
                       </span>
                     </span>
                     <span className="shrink-0 text-[11px] text-[#9ca3af]">
-                      {formatRelativeTime(c.minutesAgo)}
+                      {formatTimestamp(c.last_message_at)}
+                    </span>
+                  </button>
+                ))}
+                {results.tickets.length > 0 && (
+                  <p className="px-3.5 pb-1.5 pt-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#9ca3af]">
+                    Tickets
+                  </p>
+                )}
+                {results.tickets.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className="flex w-full items-center gap-3 px-3.5 py-2 text-left hover:bg-[#f8f9fa]"
+                    onClick={() => go(`/tickets?id=${t.id}`)}
+                  >
+                    <Ticket className="size-3.5 shrink-0 text-[#9ca3af]" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium text-[#0f172a]">
+                        #TK-{t.number} · {t.subject}
+                      </span>
+                      <span className="block truncate text-[12px] capitalize text-[#6b7280]">
+                        {t.status} · {t.priority} priority
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[11px] text-[#9ca3af]">
+                      {formatTimestamp(t.updated_at)}
                     </span>
                   </button>
                 ))}
@@ -181,9 +303,9 @@ export function Topbar({
         </div>
 
         {/* Notifications */}
-        <DropdownMenu>
+        <DropdownMenu onOpenChange={onNotificationsOpen}>
           <DropdownMenuTrigger
-            aria-label="Notifications"
+            aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
             className="relative flex size-8 items-center justify-center rounded-lg text-[#4b5563] transition-colors hover:bg-[#f3f4f6] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]/40"
           >
             <Bell className="size-[16px]" strokeWidth={1.9} />
@@ -196,26 +318,43 @@ export function Topbar({
               <span className="text-[13.5px] font-semibold text-[#0f172a]">
                 Notifications
               </span>
-              <span className="rounded-full bg-[#eff6ff] px-2 py-0.5 text-[11px] font-semibold text-[#2563eb]">
-                {unread} new
-              </span>
+              {unread > 0 && (
+                <span className="rounded-full bg-[#eff6ff] px-2 py-0.5 text-[11px] font-semibold text-[#2563eb]">
+                  {unread} new
+                </span>
+              )}
             </div>
             <DropdownMenuSeparator className="my-0" />
+            {notifications.length === 0 && (
+              <p className="px-4 py-6 text-center text-[12.5px] text-[#6b7280]">
+                {notificationsError
+                  ? "Notifications could not be loaded."
+                  : "You're all caught up. New tickets, handoffs and team activity appear here."}
+              </p>
+            )}
             {notifications.map((n) => (
-              <DropdownMenuItem key={n.id} className="items-start gap-3 py-2.5">
+              <DropdownMenuItem
+                key={n.id}
+                className="items-start gap-3 py-2.5"
+                onSelect={() => {
+                  if (n.link) navigate(n.link)
+                }}
+              >
                 <span
                   className={cn(
                     "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full",
-                    n.type === "call" && "bg-[#ecfdf5] text-[#059669]",
-                    n.type === "ticket" && "bg-[#eff6ff] text-[#2563eb]",
-                    n.type === "document" && "bg-[#faf5ff] text-[#7c3aed]",
-                    n.type === "team" && "bg-[#fff7ed] text-[#c2410c]",
+                    n.category === "call" && "bg-[#ecfdf5] text-[#059669]",
+                    n.category === "ticket" && "bg-[#eff6ff] text-[#2563eb]",
+                    n.category === "conversation" && "bg-[#fef2f2] text-[#dc2626]",
+                    n.category === "document" && "bg-[#faf5ff] text-[#7c3aed]",
+                    n.category === "team" && "bg-[#fff7ed] text-[#c2410c]",
                   )}
                 >
-                  {n.type === "call" && <Phone className="size-3.5" />}
-                  {n.type === "ticket" && <Ticket className="size-3.5" />}
-                  {n.type === "document" && <FileText className="size-3.5" />}
-                  {n.type === "team" && <UserCircle className="size-3.5" />}
+                  {n.category === "call" && <Phone className="size-3.5" />}
+                  {n.category === "ticket" && <Ticket className="size-3.5" />}
+                  {n.category === "conversation" && <MessageCircle className="size-3.5" />}
+                  {n.category === "document" && <FileText className="size-3.5" />}
+                  {n.category === "team" && <UserCircle className="size-3.5" />}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2">
@@ -223,7 +362,7 @@ export function Topbar({
                       {n.title}
                     </span>
                     <span className="shrink-0 text-[11px] text-[#9ca3af]">
-                      {formatRelativeTime(n.minutesAgo)}
+                      {formatTimestamp(n.created_at)}
                     </span>
                   </span>
                   <span className="mt-0.5 block truncate text-[12px] text-[#6b7280]">

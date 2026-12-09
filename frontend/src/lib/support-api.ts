@@ -4,6 +4,7 @@ import type {
   AgentConfig,
   AgentVersion,
   Call,
+  CallDetailResponse,
   Conversation,
   ConversationDetail,
   ConversationList,
@@ -12,7 +13,14 @@ import type {
   KnowledgeDocument,
   KnowledgeSearchHit,
   Message,
+  PhoneNumber,
   PublicChatResponse,
+  ConversationStats,
+  Ticket,
+  TicketList,
+  TicketPriority,
+  TicketStats,
+  TicketStatus,
   UsageSummary,
   VoiceSession,
   Widget,
@@ -168,7 +176,7 @@ export function searchKnowledge(
 /* ---------------------------------------------------------------- conversations (human inbox) */
 
 export function listConversations(
-  params: { status?: string; page?: number; per_page?: number } = {},
+  params: { status?: string; q?: string; page?: number; per_page?: number } = {},
   signal?: AbortSignal,
 ): Promise<ConversationList> {
   return http.get<ConversationList>("/v1/conversations", { query: params, signal })
@@ -197,10 +205,64 @@ export function listHandoffs(status?: string, signal?: AbortSignal): Promise<Han
   return http.get<Handoff[]>("/v1/handoffs", { query: { status }, signal })
 }
 
+export function getConversationStats(days = 30, signal?: AbortSignal): Promise<ConversationStats> {
+  return http.get<ConversationStats>("/v1/conversations/stats", { query: { days }, signal })
+}
+
+/* ---------------------------------------------------------------- tickets */
+
+export function listTickets(
+  params: { status?: string; priority?: string; q?: string; page?: number; per_page?: number } = {},
+  signal?: AbortSignal,
+): Promise<TicketList> {
+  return http.get<TicketList>("/v1/tickets", { query: params, signal })
+}
+
+export function getTicket(ticketId: string, signal?: AbortSignal): Promise<Ticket> {
+  return http.get<Ticket>(`/v1/tickets/${ticketId}`, { signal })
+}
+
+export function getTicketStats(days = 30, signal?: AbortSignal): Promise<TicketStats> {
+  return http.get<TicketStats>("/v1/tickets/stats", { query: { days }, signal })
+}
+
+export function createTicket(input: {
+  subject: string
+  description?: string
+  priority?: TicketPriority
+  conversation_id?: string
+  assignee_user_id?: string
+  tags?: string[]
+}): Promise<Ticket> {
+  return http.post<Ticket>("/v1/tickets", input)
+}
+
+export function updateTicket(
+  ticketId: string,
+  input: {
+    subject?: string
+    description?: string
+    priority?: TicketPriority
+    status?: TicketStatus
+    assignee_user_id?: string
+    tags?: string[]
+  },
+): Promise<Ticket> {
+  return http.patch<Ticket>(`/v1/tickets/${ticketId}`, input)
+}
+
 /* ---------------------------------------------------------------- voice */
 
 export function listCalls(limit = 100, signal?: AbortSignal): Promise<Call[]> {
   return http.get<Call[]>("/v1/calls", { query: { limit }, signal })
+}
+
+export function getCall(id: string, signal?: AbortSignal) {
+  return http.get<CallDetailResponse>(`/v1/calls/${id}`, { signal })
+}
+
+export function listPhoneNumbers(signal?: AbortSignal): Promise<PhoneNumber[]> {
+  return http.get<PhoneNumber[]>("/v1/voice/numbers", { signal })
 }
 
 export function createTestVoiceSession(agentId: string): Promise<VoiceSession> {

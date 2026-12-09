@@ -7,6 +7,7 @@ import com.resolvex.common.web.Paging;
 import com.resolvex.conversation.api.Dtos.ConversationDetail;
 import com.resolvex.conversation.api.Dtos.ConversationDto;
 import com.resolvex.conversation.api.Dtos.ConversationList;
+import com.resolvex.conversation.api.Dtos.ConversationStats;
 import com.resolvex.conversation.api.Dtos.HandoffDto;
 import com.resolvex.conversation.api.Dtos.MessageDto;
 import com.resolvex.conversation.runtime.ConversationEvents;
@@ -32,6 +33,14 @@ public class InboxService {
     public InboxService(ConversationStore store, ConversationEvents events) {
         this.store = store;
         this.events = events;
+    }
+
+    @Transactional(readOnly = true)
+    public ConversationStats stats(UUID orgId, int days) {
+        ConversationStore.Totals t = store.totals(orgId, days);
+        return new ConversationStats(days, t.total(), t.open(), t.handedOff(), t.resolved(), t.resolvedByAi(),
+                t.resolvedByHuman(), store.avgResponseMs(orgId, days), store.daily(orgId, days),
+                store.grouped(orgId, days, "intent", 5), store.grouped(orgId, days, "channel", 10));
     }
 
     @Transactional(readOnly = true)

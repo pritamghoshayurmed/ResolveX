@@ -90,6 +90,7 @@ services:
       <<: *service-env
       JWT_PRIVATE_KEY_PATH: /keys/jwt-private.pem
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:5173}
+      WEBHOOKS_ALLOW_PRIVATE_URLS: ${WEBHOOKS_ALLOW_PRIVATE_URLS:-false}
     volumes:
       - jwtkeys:/keys
 
