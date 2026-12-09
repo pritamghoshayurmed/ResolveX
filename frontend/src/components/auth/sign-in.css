@@ -165,6 +165,10 @@
   backdrop-filter: blur(16px);
 }
 
+.dh-signin-card--wide {
+  max-width: 472px;
+}
+
 @media (min-width: 640px) {
   .dh-signin-card {
     padding: 36px 34px;

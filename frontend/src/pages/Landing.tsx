@@ -159,9 +159,10 @@ export function Landing() {
             transition={{ duration: 0.48, delay: 0.16, ease: [0.22, 1, 0.36, 1] }}
             className="mt-9 flex flex-wrap items-center justify-center gap-3.5"
           >
-            <RimButton withArrow onClick={() => setDemoOpen(true)}>
-              Book a demo
-            </RimButton>
+            <Link to="/signup" className="dh-rim-button">
+              Start free trial
+              <ArrowRight aria-hidden="true" />
+            </Link>
             <RimButton
               white
               onClick={() =>

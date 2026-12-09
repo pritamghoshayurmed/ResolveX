@@ -1,91 +1,102 @@
 import type { ReactNode } from "react"
-import { CheckCircle2, ShieldCheck, Sparkles } from "lucide-react"
+import { Link } from "react-router-dom"
 import { LogoMark } from "@/components/layout/Sidebar"
+import { useToast } from "@/components/ui/toast"
+import "@/components/auth/sign-in.css"
 
-const points = [
-  "Unified conversations across chat, voice, email and WhatsApp",
-  "AI agents that resolve routine requests before they reach your team",
-  "Granular roles, approvals and audit trails for every workspace",
-]
-
-export function AuthLayout({
-  title,
-  subtitle,
-  children,
-  footer,
-}: {
-  title: string
-  subtitle: string
-  children: ReactNode
-  footer: ReactNode
-}) {
+export function GoogleIcon() {
   return (
-    <div className="grid min-h-dvh bg-white lg:grid-cols-[minmax(0,1fr)_minmax(440px,520px)]">
-      <div className="relative hidden overflow-hidden bg-[#0b1220] px-12 py-10 text-white lg:flex lg:flex-col">
-        <div
-          className="pointer-events-none absolute inset-0 opacity-40"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 18% 12%, rgba(37,99,235,0.55), transparent 34%), radial-gradient(circle at 84% 78%, rgba(14,165,233,0.32), transparent 38%)",
-          }}
-        />
-        <div
-          className="pointer-events-none absolute inset-0 opacity-[0.08]"
-          style={{
-            backgroundImage:
-              "linear-gradient(rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.5) 1px, transparent 1px)",
-            backgroundSize: "44px 44px",
-          }}
-        />
+    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true">
+      <path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z" />
+    </svg>
+  )
+}
 
-        <div className="relative flex items-center gap-3">
-          <LogoMark className="size-8" />
-          <span className="text-[20px] font-bold tracking-[-0.02em]">Resolve X</span>
-        </div>
+export function GitHubIcon() {
+  return (
+    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true">
+      <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+    </svg>
+  )
+}
 
-        <div className="relative my-auto max-w-[520px] py-16">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-[12px] font-medium text-[#bfdbfe]">
-            <Sparkles className="size-3.5" />
-            Customer support, resolved
-          </span>
-          <h1 className="mt-6 text-[40px] font-bold leading-[1.08] tracking-[-0.03em]">
-            One workspace for every customer conversation.
-          </h1>
-          <p className="mt-5 max-w-[440px] text-[15px] leading-relaxed text-[#94a3b8]">
-            Bring your team, AI agents and customer channels together with the context needed to
-            resolve issues faster.
-          </p>
+interface AuthLayoutProps {
+  headerPrompt: string
+  headerLinkText: string
+  headerLinkTo: string
+  island?: ReactNode
+  children: ReactNode
+}
 
-          <ul className="mt-9 space-y-4">
-            {points.map((point) => (
-              <li key={point} className="flex items-start gap-3 text-[13.5px] text-[#cbd5e1]">
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[#60a5fa]" />
-                {point}
-              </li>
-            ))}
-          </ul>
-        </div>
+/**
+ * Shared porcelain-and-cobalt halftone shell for Sign In and Sign Up flows.
+ */
+export function AuthLayout({
+  headerPrompt,
+  headerLinkText,
+  headerLinkTo,
+  island,
+  children,
+}: AuthLayoutProps) {
+  const { toast } = useToast()
 
-        <div className="relative flex items-center gap-2 text-[12px] text-[#64748b]">
-          <ShieldCheck className="size-4 text-[#60a5fa]" />
-          Tenanted by design. Isolated by default.
-        </div>
-      </div>
+  return (
+    <section className="dh-signin">
+      <div className="dh-signin-dots-top" aria-hidden="true" />
+      <div className="dh-signin-dots-bottom" aria-hidden="true" />
 
-      <div className="flex items-center justify-center px-5 py-10 sm:px-10">
-        <div className="w-full max-w-[400px]">
-          <div className="mb-8 flex items-center gap-2.5 lg:hidden">
-            <LogoMark className="size-7" />
-            <span className="text-[18px] font-bold tracking-[-0.02em] text-[#0f172a]">
+      <div className="dh-signin-frame">
+        <header>
+          <Link to="/" className="dh-signin-brand-pill focus-visible:outline-none">
+            <LogoMark className="size-5" />
+            <span className="font-display text-[15.5px] font-bold tracking-[-0.025em] text-[#0f172a]">
               Resolve X
             </span>
+          </Link>
+
+          {island && <div className="hidden md:block">{island}</div>}
+
+          <div className="dh-signin-header-cta">
+            <span className="hidden sm:inline">{headerPrompt}</span>
+            <Link className="dh-signin-header-link" to={headerLinkTo}>
+              {headerLinkText}
+            </Link>
           </div>
-          <h2 className="text-[26px] font-bold tracking-[-0.02em] text-[#0f172a]">{title}</h2>
-          <p className="mt-2 text-[13.5px] leading-relaxed text-[#64748b]">{subtitle}</p>
-          <div className="mt-7">{children}</div>
-          <div className="mt-6 text-[13px] text-[#64748b]">{footer}</div>
-        </div>
+        </header>
+
+        <main>{children}</main>
+
+        <footer className="dh-signin-footer-bar">
+          <p>© {new Date().getFullYear()} Resolve X Inc.</p>
+          <p>
+            By continuing you agree to our{" "}
+            <button
+              type="button"
+              onClick={() =>
+                toast({
+                  title: "Terms of Service",
+                  description: "Standard tenant-isolated enterprise workspace terms apply.",
+                })
+              }
+            >
+              Terms
+            </button>{" "}
+            and{" "}
+            <button
+              type="button"
+              onClick={() =>
+                toast({
+                  title: "Privacy Policy",
+                  description: "Workspace data and PII remain tenant-isolated and encrypted.",
+                })
+              }
+            >
+              Privacy policy
+            </button>
+            .
+          </p>
+        </footer>
       </div>
-    </div>
+    </section>
   )
 }
