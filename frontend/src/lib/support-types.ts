@@ -142,6 +142,18 @@ export interface KnowledgeSearchHit {
   kb_id: string | null
   title: string | null
   source_uri: string | null
+  chunk_index?: number | null
+}
+
+export interface KnowledgeChatTurn {
+  role: "user" | "assistant"
+  content: string
+}
+
+export interface KnowledgeChatResponse {
+  answer: string
+  model: string
+  hits: KnowledgeSearchHit[]
 }
 
 export interface Conversation {

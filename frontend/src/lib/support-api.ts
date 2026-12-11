@@ -9,6 +9,8 @@ import type {
   ConversationList,
   Handoff,
   KnowledgeBase,
+  KnowledgeChatResponse,
+  KnowledgeChatTurn,
   KnowledgeDocument,
   KnowledgeSearchHit,
   Message,
@@ -126,90 +128,6 @@ let mockWidgets: Widget[] = [
     greeting: "Hi! How can we help with your Woodmaster CNC machine today?",
     created_at: isoAgo(40),
     updated_at: isoAgo(3),
-  },
-]
-
-let mockKnowledgeBases: KnowledgeBase[] = [
-  {
-    id: "kb-1",
-    org_id: ORG_ID,
-    name: "Product Manuals & Specs",
-    description: "Official CNC router manuals, wiring diagrams, and maintenance schedules.",
-    status: "ready",
-    embedding_model: "amazon.titan-embed-text-v2",
-    embedding_dimensions: 1024,
-    created_at: isoAgo(40),
-    updated_at: isoAgo(1),
-  },
-  {
-    id: "kb-2",
-    org_id: ORG_ID,
-    name: "Warranty, Shipping & Billing",
-    description: "Policies for warranty claims, spare parts shipping, and enterprise invoicing.",
-    status: "ready",
-    embedding_model: "amazon.titan-embed-text-v2",
-    embedding_dimensions: 1024,
-    created_at: isoAgo(32),
-    updated_at: isoAgo(2),
-  },
-]
-
-let mockDocuments: KnowledgeDocument[] = [
-  {
-    id: "doc-1",
-    kb_id: "kb-1",
-    title: "CNC Pro-X500 Operator Manual",
-    source_type: "file",
-    source_uri: "pro-x500-manual.pdf",
-    mime_type: "application/pdf",
-    size_bytes: 2_450_000,
-    status: "indexed",
-    error: null,
-    chunk_count: 68,
-    indexed_at: isoAgo(3),
-    created_at: isoAgo(25),
-  },
-  {
-    id: "doc-2",
-    kb_id: "kb-1",
-    title: "Spindle Calibration & Alignment FAQ",
-    source_type: "faq",
-    source_uri: null,
-    mime_type: "text/plain",
-    size_bytes: 18_400,
-    status: "indexed",
-    error: null,
-    chunk_count: 14,
-    indexed_at: isoAgo(2),
-    created_at: isoAgo(18),
-  },
-  {
-    id: "doc-3",
-    kb_id: "kb-2",
-    title: "2026 Enterprise Warranty Terms",
-    source_type: "url",
-    source_uri: "https://woodmastercnc.com/warranty",
-    mime_type: "text/html",
-    size_bytes: 34_200,
-    status: "indexed",
-    error: null,
-    chunk_count: 22,
-    indexed_at: isoAgo(1),
-    created_at: isoAgo(15),
-  },
-  {
-    id: "doc-4",
-    kb_id: "kb-2",
-    title: "International Freight & Customs Guide",
-    source_type: "text",
-    source_uri: null,
-    mime_type: "text/plain",
-    size_bytes: 12_800,
-    status: "indexed",
-    error: null,
-    chunk_count: 9,
-    indexed_at: isoAgo(4),
-    created_at: isoAgo(10),
   },
 ]
 
@@ -740,35 +658,98 @@ export async function sendPublicMessage(
   }
 }
 
-export async function listKnowledgeBases(_signal?: AbortSignal): Promise<KnowledgeBase[]> {
-  return [...mockKnowledgeBases]
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? ""
+const DEFAULT_ORG_HEADER = (import.meta.env.VITE_ORG_ID as string | undefined)?.trim() ?? ""
+
+async function ragFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  if (DEFAULT_ORG_HEADER && !headers.has("X-Org-Id")) {
+    headers.set("X-Org-Id", DEFAULT_ORG_HEADER)
+  }
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json")
+  }
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers,
+  })
+
+  if (!response.ok) {
+    let message = `Request failed with status ${response.status}`
+    try {
+      const payload = (await response.json()) as { detail?: unknown; message?: unknown }
+      if (typeof payload.detail === "string" && payload.detail) {
+        message = payload.detail
+      } else if (typeof payload.message === "string" && payload.message) {
+        message = payload.message
+      }
+    } catch {
+      // Keep default status message when response body is not JSON.
+    }
+    throw new ApiError(response.status, "rag_api_error", message)
+  }
+
+  if (response.status === 204) {
+    return undefined as T
+  }
+  return (await response.json()) as T
+}
+
+export async function listKnowledgeBases(signal?: AbortSignal): Promise<KnowledgeBase[]> {
+  return ragFetch<KnowledgeBase[]>("/v1/knowledge-bases", { signal })
 }
 
 export async function createKnowledgeBase(input: {
   name: string
   description?: string
 }): Promise<KnowledgeBase> {
-  const now = new Date().toISOString()
-  const kb: KnowledgeBase = {
-    id: `kb-${Date.now()}`,
-    org_id: ORG_ID,
-    name: input.name,
-    description: input.description ?? "",
-    status: "ready",
-    embedding_model: "amazon.titan-embed-text-v2",
-    embedding_dimensions: 1024,
-    created_at: now,
-    updated_at: now,
-  }
-  mockKnowledgeBases = [...mockKnowledgeBases, kb]
-  return kb
+  return ragFetch<KnowledgeBase>("/v1/knowledge-bases", {
+    method: "POST",
+    body: JSON.stringify({
+      name: input.name,
+      description: input.description ?? "",
+    }),
+  })
+}
+
+export async function deleteKnowledgeBase(kbId: string): Promise<void> {
+  await ragFetch<void>(`/v1/knowledge-bases/${encodeURIComponent(kbId)}`, {
+    method: "DELETE",
+  })
 }
 
 export async function listDocuments(
   kbId: string,
-  _signal?: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<KnowledgeDocument[]> {
-  return mockDocuments.filter((doc) => doc.kb_id === kbId)
+  return ragFetch<KnowledgeDocument[]>(
+    `/v1/knowledge-bases/${encodeURIComponent(kbId)}/documents`,
+    { signal },
+  )
+}
+
+export async function uploadDocumentFile(
+  kbId: string,
+  file: File,
+  options: { title?: string; sourceType?: string; sync?: boolean } = {},
+): Promise<KnowledgeDocument> {
+  const form = new FormData()
+  form.append("file", file)
+  if (options.title?.trim()) {
+    form.append("title", options.title.trim())
+  }
+  if (options.sourceType?.trim()) {
+    form.append("source_type", options.sourceType.trim())
+  }
+  const query = options.sync ? "?sync=true" : ""
+  return ragFetch<KnowledgeDocument>(
+    `/v1/knowledge-bases/${encodeURIComponent(kbId)}/documents${query}`,
+    {
+      method: "POST",
+      body: form,
+    },
+  )
 }
 
 export async function createDocument(
@@ -781,55 +762,78 @@ export async function createDocument(
     metadata?: Record<string, unknown>
   },
 ): Promise<KnowledgeDocument> {
-  const now = new Date().toISOString()
-  const doc: KnowledgeDocument = {
-    id: `doc-${Date.now()}`,
-    kb_id: kbId,
-    title: input.title,
-    source_type: input.source_type ?? "text",
-    source_uri: input.source_uri ?? null,
-    mime_type: "text/plain",
-    size_bytes: input.content.length,
-    status: "indexed",
-    error: null,
-    chunk_count: Math.max(1, Math.ceil(input.content.length / 400)),
-    indexed_at: now,
-    created_at: now,
-  }
-  mockDocuments = [doc, ...mockDocuments]
-  return doc
+  const safeBase = input.title
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "_")
+    .replace(/^_+|_+$/g, "") || "document"
+  const filename = safeBase.endsWith(".txt") ? safeBase : `${safeBase}.txt`
+  const file = new File([input.content], filename, { type: "text/plain" })
+  return uploadDocumentFile(kbId, file, {
+    title: input.title.trim(),
+    sourceType: input.source_type ?? "text",
+  })
 }
 
 export async function indexDocument(
   documentId: string,
-): Promise<{ document_id: string; status: string; chunk_count: number }> {
-  const doc = mockDocuments.find((d) => d.id === documentId)
-  if (doc) {
-    doc.status = "indexed"
-    doc.indexed_at = new Date().toISOString()
-  }
-  return {
-    document_id: documentId,
-    status: "indexed",
-    chunk_count: doc?.chunk_count ?? 8,
-  }
+  options: { sync?: boolean } = {},
+): Promise<KnowledgeDocument> {
+  const query = options.sync ? "?sync=true" : ""
+  return ragFetch<KnowledgeDocument>(
+    `/v1/documents/${encodeURIComponent(documentId)}/reindex${query}`,
+    { method: "POST" },
+  )
+}
+
+export async function deleteDocument(documentId: string): Promise<void> {
+  await ragFetch<void>(`/v1/documents/${encodeURIComponent(documentId)}`, {
+    method: "DELETE",
+  })
 }
 
 export async function searchKnowledge(
   kbId: string,
-  input: { query: string; kb_ids?: string[]; top_k?: number },
+  input: { query: string; kb_ids?: string[]; top_k?: number; min_score?: number },
 ): Promise<KnowledgeSearchHit[]> {
-  const docs = mockDocuments.filter((d) =>
-    input.kb_ids?.length ? input.kb_ids.includes(d.kb_id) : d.kb_id === kbId,
+  const response = await ragFetch<{ query: string; hits: KnowledgeSearchHit[] }>(
+    `/v1/knowledge-bases/${encodeURIComponent(kbId)}/search`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        query: input.query,
+        kb_ids: input.kb_ids,
+        top_k: input.top_k ?? 5,
+        min_score: input.min_score ?? 0,
+      }),
+    },
   )
-  return docs.slice(0, input.top_k ?? 3).map((doc, idx) => ({
-    text: `Matched excerpt from "${doc.title}" for query "${input.query}". Covers warranty, calibration, and support procedures.`,
-    score: Number((0.94 - idx * 0.06).toFixed(2)),
-    document_id: doc.id,
-    kb_id: doc.kb_id,
-    title: doc.title,
-    source_uri: doc.source_uri,
-  }))
+  return response.hits
+}
+
+export async function chatWithKnowledge(
+  kbId: string,
+  input: {
+    query: string
+    kb_ids?: string[]
+    history?: KnowledgeChatTurn[]
+    top_k?: number
+    min_score?: number
+  },
+): Promise<KnowledgeChatResponse> {
+  return ragFetch<KnowledgeChatResponse>(
+    `/v1/knowledge-bases/${encodeURIComponent(kbId)}/chat`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        query: input.query,
+        kb_ids: input.kb_ids,
+        history: input.history ?? [],
+        top_k: input.top_k ?? 5,
+        min_score: input.min_score ?? 0.2,
+      }),
+    },
+  )
 }
 
 export async function listConversations(
