@@ -2,6 +2,7 @@ import { ApiError } from "@/lib/api"
 import type {
   Agent,
   AgentConfig,
+  AgentTestChatResponse,
   AgentVersion,
   Call,
   Conversation,
@@ -14,6 +15,7 @@ import type {
   KnowledgeDocument,
   KnowledgeSearchHit,
   Message,
+  ModelCatalogItem,
   PublicChatResponse,
   UsageSummary,
   VoiceSession,
@@ -30,106 +32,6 @@ function isoAgo(days: number, minutes = 0): string {
   date.setMinutes(date.getMinutes() - minutes)
   return date.toISOString()
 }
-
-function defaultConfig(name: string, type: "chat" | "voice"): AgentConfig {
-  return {
-    identity: { name },
-    instructions: {
-      system_prompt: `You are ${name}, an AI customer support specialist for Woodmaster CNC. Be concise, accurate, and helpful.`,
-      first_message:
-        type === "voice"
-          ? "Hello! Thanks for calling Woodmaster CNC support. How can I help you today?"
-          : "Hi there! Welcome to Woodmaster CNC support. How can I help you today?",
-    },
-    model: {
-      provider: "bedrock",
-      model_id: type === "voice" ? "anthropic.claude-3-5-haiku" : "anthropic.claude-3-5-sonnet",
-      temperature: 0.3,
-      max_tokens: 1024,
-    },
-    knowledge: { kb_ids: ["kb-1", "kb-2"], top_k: 4, min_score: 0.65 },
-    tools: { tool_ids: ["order_lookup", "warranty_check"] },
-    guardrails: {
-      blocked_topics: ["competitor_pricing", "internal_salaries"],
-      pii_redaction: true,
-      max_handoffs: 2,
-    },
-    chat: {
-      welcome_message: "Hi! Ask me about CNC machine specs, warranty, or order status.",
-      suggested_messages: [
-        "What is the warranty period?",
-        "Track my machine delivery",
-        "Spindle calibration guide",
-      ],
-    },
-    voice: {
-      stt: { provider: "deepgram", model: "nova-2", language: "en-US" },
-      tts: { provider: "elevenlabs", voice_id: "rachel", speed: 1.0 },
-      recording: { enabled: true },
-      transfer: { enabled: true, phone_number: "+1-800-555-0199" },
-    },
-    escalation: {
-      enabled: true,
-      confidence_threshold: 0.7,
-      keywords: ["refund", "manager", "broken", "urgent"],
-    },
-  }
-}
-
-let mockAgents: Agent[] = [
-  {
-    id: "agent-chat-1",
-    org_id: ORG_ID,
-    name: "Aria Support",
-    type: "chat",
-    status: "active",
-    draft_config: defaultConfig("Aria Support", "chat"),
-    published_version_id: "ver-chat-4",
-    published_version: 4,
-    created_at: isoAgo(45),
-    updated_at: isoAgo(1),
-  },
-  {
-    id: "agent-voice-1",
-    org_id: ORG_ID,
-    name: "Nova Voice AI",
-    type: "voice",
-    status: "active",
-    draft_config: defaultConfig("Nova Voice AI", "voice"),
-    published_version_id: "ver-voice-2",
-    published_version: 2,
-    created_at: isoAgo(30),
-    updated_at: isoAgo(2),
-  },
-  {
-    id: "agent-chat-2",
-    org_id: ORG_ID,
-    name: "Sales Concierge",
-    type: "chat",
-    status: "paused",
-    draft_config: defaultConfig("Sales Concierge", "chat"),
-    published_version_id: "ver-chat-1",
-    published_version: 1,
-    created_at: isoAgo(20),
-    updated_at: isoAgo(5),
-  },
-]
-
-let mockWidgets: Widget[] = [
-  {
-    id: "widget-1",
-    org_id: ORG_ID,
-    agent_id: "agent-chat-1",
-    name: "Main Website Widget",
-    public_key: "rx_pk_woodmaster_live_01",
-    status: "active",
-    allowed_origins: ["https://woodmastercnc.com", "http://localhost:5173"],
-    appearance: { primaryColor: "#2563eb", position: "bottom-right" },
-    greeting: "Hi! How can we help with your Woodmaster CNC machine today?",
-    created_at: isoAgo(40),
-    updated_at: isoAgo(3),
-  },
-]
 
 const conversationTemplates: Array<{
   id: string
@@ -463,94 +365,93 @@ let mockCalls: Call[] = [
   },
 ]
 
-let publicMessages: Message[] = [
-  {
-    id: "pub-msg-1",
-    role: "assistant",
-    content: "Hi! Ask me about CNC machine specs, warranty, or order status.",
-    citations: [],
-    created_at: isoAgo(0, 5),
-  },
-]
-
-export async function listAgents(_signal?: AbortSignal): Promise<Agent[]> {
-  return [...mockAgents]
+export async function listAgents(signal?: AbortSignal): Promise<Agent[]> {
+  return ragFetch<Agent[]>("/v1/agents", { signal })
 }
 
 export async function createAgent(input: {
   type: "chat" | "voice"
   name: string
+  config?: AgentConfig
 }): Promise<Agent> {
-  const now = new Date().toISOString()
-  const agent: Agent = {
-    id: `agent-${input.type}-${Date.now()}`,
-    org_id: ORG_ID,
-    name: input.name,
-    type: input.type,
-    status: "active",
-    draft_config: defaultConfig(input.name, input.type),
-    published_version_id: null,
-    published_version: null,
-    created_at: now,
-    updated_at: now,
-  }
-  mockAgents = [agent, ...mockAgents]
-  return agent
+  return ragFetch<Agent>("/v1/agents", {
+    method: "POST",
+    body: JSON.stringify(input),
+  })
 }
 
 export async function updateAgentConfig(
   agentId: string,
   config: AgentConfig,
 ): Promise<Agent> {
-  const index = mockAgents.findIndex((a) => a.id === agentId)
-  if (index === -1) throw new ApiError(404, "not_found", "Agent not found.")
-  const updated: Agent = {
-    ...mockAgents[index],
-    name: config.identity?.name || mockAgents[index].name,
-    draft_config: config,
-    updated_at: new Date().toISOString(),
-  }
-  mockAgents[index] = updated
-  return updated
+  return ragFetch<Agent>(`/v1/agents/${encodeURIComponent(agentId)}/config`, {
+    method: "PATCH",
+    body: JSON.stringify(config),
+  })
 }
 
 export async function publishAgent(agentId: string, changelog?: string): Promise<AgentVersion> {
-  const index = mockAgents.findIndex((a) => a.id === agentId)
-  if (index === -1) throw new ApiError(404, "not_found", "Agent not found.")
-  const nextVersion = (mockAgents[index].published_version ?? 0) + 1
-  const versionId = `ver-${agentId}-${nextVersion}`
-  const now = new Date().toISOString()
-  mockAgents[index] = {
-    ...mockAgents[index],
-    published_version_id: versionId,
-    published_version: nextVersion,
-    updated_at: now,
-  }
-  return {
-    id: versionId,
-    agent_id: agentId,
-    version: nextVersion,
-    config: mockAgents[index].draft_config,
-    changelog: changelog ?? null,
-    created_at: now,
-    published_at: now,
-  }
+  return ragFetch<AgentVersion>(`/v1/agents/${encodeURIComponent(agentId)}/publish`, {
+    method: "POST",
+    body: JSON.stringify({ changelog: changelog ?? null }),
+  })
+}
+
+export async function listAgentVersions(
+  agentId: string,
+  signal?: AbortSignal,
+): Promise<AgentVersion[]> {
+  return ragFetch<AgentVersion[]>(`/v1/agents/${encodeURIComponent(agentId)}/versions`, { signal })
+}
+
+export async function rollbackAgentVersion(
+  agentId: string,
+  version: number,
+): Promise<AgentVersion> {
+  return ragFetch<AgentVersion>(
+    `/v1/agents/${encodeURIComponent(agentId)}/rollback/${version}`,
+    { method: "POST" },
+  )
 }
 
 export async function toggleAgent(agentId: string, online: boolean): Promise<Agent> {
-  const index = mockAgents.findIndex((a) => a.id === agentId)
-  if (index === -1) throw new ApiError(404, "not_found", "Agent not found.")
-  const updated: Agent = {
-    ...mockAgents[index],
-    status: online ? "active" : "paused",
-    updated_at: new Date().toISOString(),
-  }
-  mockAgents[index] = updated
-  return updated
+  return ragFetch<Agent>(`/v1/agents/${encodeURIComponent(agentId)}/toggle`, {
+    method: "POST",
+    body: JSON.stringify({ online }),
+  })
 }
 
-export async function listWidgets(_signal?: AbortSignal): Promise<Widget[]> {
-  return [...mockWidgets]
+export async function listModelCatalog(signal?: AbortSignal): Promise<ModelCatalogItem[]> {
+  return ragFetch<ModelCatalogItem[]>("/v1/agents/models/catalog", { signal })
+}
+
+export async function testChatAgent(
+  agentId: string,
+  input: {
+    query: string
+    history?: KnowledgeChatTurn[]
+    override_config?: AgentConfig
+  },
+): Promise<AgentTestChatResponse> {
+  return ragFetch<AgentTestChatResponse>(
+    `/v1/agents/${encodeURIComponent(agentId)}/test-chat`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        query: input.query,
+        history: input.history ?? [],
+        override_config: input.override_config,
+      }),
+    },
+  )
+}
+
+export async function listWidgets(
+  signal?: AbortSignal,
+  agentId?: string,
+): Promise<Widget[]> {
+  const qs = agentId ? `?agent_id=${encodeURIComponent(agentId)}` : ""
+  return ragFetch<Widget[]>(`/v1/widgets${qs}`, { signal })
 }
 
 export async function createWidget(input: {
@@ -559,22 +460,10 @@ export async function createWidget(input: {
   allowed_origins?: string[]
   greeting?: string
 }): Promise<Widget> {
-  const now = new Date().toISOString()
-  const widget: Widget = {
-    id: `widget-${Date.now()}`,
-    org_id: ORG_ID,
-    agent_id: input.agent_id,
-    name: input.name ?? "Support Widget",
-    public_key: `rx_pk_demo_${Date.now()}`,
-    status: "active",
-    allowed_origins: input.allowed_origins ?? ["*"],
-    appearance: { primaryColor: "#2563eb", position: "bottom-right" },
-    greeting: input.greeting ?? "Hi! How can we help you today?",
-    created_at: now,
-    updated_at: now,
-  }
-  mockWidgets = [...mockWidgets, widget]
-  return widget
+  return ragFetch<Widget>("/v1/widgets", {
+    method: "POST",
+    body: JSON.stringify(input),
+  })
 }
 
 export async function updateWidget(
@@ -586,27 +475,22 @@ export async function updateWidget(
     greeting?: string
   },
 ): Promise<Widget> {
-  const index = mockWidgets.findIndex((w) => w.id === widgetId)
-  if (index === -1) throw new ApiError(404, "not_found", "Widget not found.")
-  const updated: Widget = {
-    ...mockWidgets[index],
-    ...input,
-    updated_at: new Date().toISOString(),
-  }
-  mockWidgets[index] = updated
-  return updated
+  return ragFetch<Widget>(`/v1/widgets/${encodeURIComponent(widgetId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  })
+}
+
+export async function rotateWidgetKey(widgetId: string): Promise<Widget> {
+  return ragFetch<Widget>(`/v1/widgets/${encodeURIComponent(widgetId)}/rotate-key`, {
+    method: "POST",
+  })
 }
 
 export async function getPublicWidgetConfig(publicKey: string): Promise<WidgetConfig> {
-  const widget = mockWidgets.find((w) => w.public_key === publicKey) ?? mockWidgets[0]
-  return {
-    widget_id: widget.id,
-    agent_name: "Aria Support",
-    greeting: widget.greeting ?? "Hi! How can we help?",
-    suggested_messages: ["What is the warranty period?", "Track my order"],
-    appearance: widget.appearance,
-    embed_snippet: `<script src="https://cdn.resolvex.ai/widget.js" data-key="${widget.public_key}"></script>`,
-  }
+  return ragFetch<WidgetConfig>(
+    `/v1/public/widget/config?public_key=${encodeURIComponent(publicKey)}`,
+  )
 }
 
 export async function createWidgetSession(input: {
@@ -615,47 +499,27 @@ export async function createWidgetSession(input: {
   page_url?: string
   visitor?: Record<string, unknown>
 }): Promise<WidgetSession> {
-  const config = await getPublicWidgetConfig(input.public_key)
-  return {
-    session_token: `demo-widget-session-${Date.now()}`,
-    expires_at: isoAgo(-1),
-    conversation_id: "conv-1",
-    widget_id: config.widget_id,
-    config,
-  }
+  return ragFetch<WidgetSession>("/v1/public/widget/session", {
+    method: "POST",
+    body: JSON.stringify(input),
+  })
 }
 
-export async function listPublicMessages(_sessionToken: string): Promise<Message[]> {
-  return [...publicMessages]
+export async function listPublicMessages(sessionToken: string): Promise<Message[]> {
+  return ragFetch<Message[]>("/v1/public/chat/messages", {
+    headers: { Authorization: `Bearer ${sessionToken}` },
+  })
 }
 
 export async function sendPublicMessage(
-  _sessionToken: string,
+  sessionToken: string,
   input: { content: string; client_message_id?: string },
 ): Promise<PublicChatResponse> {
-  const now = new Date().toISOString()
-  const userMessage: Message = {
-    id: `pub-u-${Date.now()}`,
-    role: "user",
-    content: input.content,
-    citations: [],
-    created_at: now,
-  }
-  const assistantMessage: Message = {
-    id: `pub-a-${Date.now() + 1}`,
-    role: "assistant",
-    content:
-      "Thanks for reaching out! In demo mode, I can confirm your Woodmaster CNC inquiry has been logged and our knowledge base covers Pro-X500 specs, warranty, and calibration.",
-    citations: [{ title: "CNC Pro-X500 Operator Manual", score: 0.91 }],
-    created_at: now,
-  }
-  publicMessages = [...publicMessages, userMessage, assistantMessage]
-  return {
-    conversation_id: "conv-1",
-    user_message: userMessage,
-    assistant_message: assistantMessage,
-    handoff: false,
-  }
+  return ragFetch<PublicChatResponse>("/v1/public/chat/messages", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${sessionToken}` },
+    body: JSON.stringify(input),
+  })
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? ""

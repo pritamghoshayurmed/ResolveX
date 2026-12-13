@@ -18,7 +18,7 @@ export interface AgentConfig {
   identity: IdentityConfig
   instructions: InstructionsConfig
   model: ModelConfig
-  knowledge: { kb_ids?: string[]; top_k?: number; min_score?: number }
+  knowledge: { kb_ids?: string[]; document_ids?: string[]; top_k?: number; min_score?: number }
   tools: { tool_ids?: string[] }
   guardrails: {
     blocked_topics?: string[]
@@ -229,4 +229,35 @@ export interface UsageSummary {
   from_date: string
   to_date: string
   metrics: UsageMetric[]
+}
+
+export interface AgentTestChatResponse {
+  answer: string
+  model_id: string
+  citations: Array<{
+    title?: string
+    score?: number | null
+    document_id?: string | null
+    kb_id?: string | null
+    chunk_index?: number | null
+    text?: string
+  }>
+  tool_calls: Array<{
+    id: string
+    name: string
+    arguments: Record<string, unknown>
+    result: Record<string, unknown>
+  }>
+  confidence: number
+  handoff: boolean
+  handoff_reason: string | null
+  blocked: boolean
+  latency_ms: number
+}
+
+export interface ModelCatalogItem {
+  id: string
+  label: string
+  provider: string
+  description: string
 }

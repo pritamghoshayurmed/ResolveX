@@ -1,5 +1,17 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { Bot, Check, Plus, RotateCcw, Send, SlidersHorizontal, Sparkles, X } from "lucide-react"
+import {
+  Bot,
+  Check,
+  Code2,
+  Copy,
+  KeyRound,
+  Plus,
+  RotateCcw,
+  Send,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from "lucide-react"
 import { WorkflowCanvas, type CanvasNodeKey } from "@/components/agent-builder/WorkflowCanvas"
 import {
   AddToolDialog,
@@ -13,16 +25,18 @@ import { errorMessage } from "@/lib/api"
 import {
   createAgent,
   createWidget,
-  createWidgetSession,
   listAgents,
+  listDocuments,
   listKnowledgeBases,
   listWidgets,
   publishAgent,
-  sendPublicMessage,
+  rotateWidgetKey,
+  testChatAgent,
   toggleAgent,
   updateAgentConfig,
+  updateWidget,
 } from "@/lib/support-api"
-import type { Agent, AgentConfig, WidgetSession } from "@/lib/support-types"
+import type { Agent, AgentConfig, KnowledgeDocument, Widget } from "@/lib/support-types"
 import { cn } from "@/lib/utils"
 
 /* -------------------------------- templates -------------------------------- */
@@ -61,13 +75,18 @@ interface PreviewMsg {
   id: string
   role: "user" | "assistant"
   text: string
+  citations?: Array<{ title?: string; score?: number | null }>
+  tools?: string[]
+  handoff?: boolean
+  blocked?: boolean
+  error?: boolean
 }
 
 const emptyDraft: BuilderDraftState = {
   name: "",
   greeting: "",
   systemPrompt: "",
-  modelId: "anthropic.claude-3-5-sonnet",
+  modelId: "platform-default",
   temperature: 0.3,
   maxTokens: 1024,
   suggestionsText: "",
@@ -77,14 +96,15 @@ const emptyDraft: BuilderDraftState = {
   recordingEnabled: true,
   transferNumber: "",
   selectedKbs: [],
+  selectedDocs: [],
   topK: 4,
-  minScore: 0.65,
+  minScore: 0.25,
   toolIds: [],
   piiRedaction: true,
   blockedTopics: [],
   maxHandoffs: 2,
   escalationEnabled: true,
-  confidenceThreshold: 0.7,
+  confidenceThreshold: 0.6,
   keywordsText: "",
 }
 
@@ -97,15 +117,20 @@ export function ChatAgent() {
       listKnowledgeBases(signal),
       listWidgets(signal),
     ])
+    const docsByKb = await Promise.all(
+      kbs.map((kb) => listDocuments(kb.id, signal).catch(() => [] as KnowledgeDocument[])),
+    )
     return {
       agents: agents.filter((a) => a.type === "chat"),
       kbs,
+      documents: docsByKb.flat(),
       widgets,
     }
   })
 
   const chatAgents = data.data?.agents ?? []
   const kbs = data.data?.kbs ?? []
+  const kbDocuments = data.data?.documents ?? []
   const widgets = data.data?.widgets ?? []
 
   const [selectedId, setSelectedId] = useState<string>("")
@@ -132,11 +157,20 @@ export function ChatAgent() {
   const [templateId, setTemplateId] = useState<string>("support")
   const [creating, setCreating] = useState(false)
 
-  // Live Chat Test Sandbox
-  const [session, setSession] = useState<WidgetSession | null>(null)
+  // Live Chat Test Sandbox (Draft)
   const [messages, setMessages] = useState<PreviewMsg[]>([])
   const [input, setInput] = useState("")
   const [sending, setSending] = useState(false)
+
+  // Embed Widget Modal
+  const [widgetOpen, setWidgetOpen] = useState(false)
+  const [originsText, setOriginsText] = useState("*")
+  const [savingWidget, setSavingWidget] = useState(false)
+  const [copiedSnippet, setCopiedSnippet] = useState(false)
+
+  const activeWidget: Widget | undefined = activeAgent
+    ? widgets.find((w) => w.agent_id === activeAgent.id)
+    : undefined
 
   useEffect(() => {
     if (!activeAgent) return
@@ -151,26 +185,34 @@ export function ChatAgent() {
       name: activeAgent.name,
       greeting: welcome,
       systemPrompt: cfg.instructions?.system_prompt ?? "",
-      modelId: cfg.model?.model_id ?? "anthropic.claude-3-5-sonnet",
+      modelId: cfg.model?.model_id ?? "platform-default",
       temperature: cfg.model?.temperature ?? 0.3,
       maxTokens: cfg.model?.max_tokens ?? 1024,
       suggestionsText: (cfg.chat?.suggested_messages ?? []).join(", "),
       selectedKbs: cfg.knowledge?.kb_ids ?? [],
+      selectedDocs: cfg.knowledge?.document_ids ?? [],
       topK: cfg.knowledge?.top_k ?? 4,
-      minScore: cfg.knowledge?.min_score ?? 0.65,
+      minScore: cfg.knowledge?.min_score ?? 0.25,
       toolIds: cfg.tools?.tool_ids ?? [],
       piiRedaction: cfg.guardrails?.pii_redaction ?? true,
       blockedTopics: cfg.guardrails?.blocked_topics ?? [],
       maxHandoffs: cfg.guardrails?.max_handoffs ?? 2,
       escalationEnabled: cfg.escalation?.enabled ?? true,
-      confidenceThreshold: cfg.escalation?.confidence_threshold ?? 0.7,
+      confidenceThreshold: cfg.escalation?.confidence_threshold ?? 0.6,
       keywordsText: (cfg.escalation?.keywords ?? []).join(", "),
     })
     setDirty(false)
     setBannerMsg(null)
-    setSession(null)
     setMessages([{ id: "welcome", role: "assistant", text: welcome }])
   }, [activeAgent?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (activeWidget) {
+      setOriginsText(activeWidget.allowed_origins.join(", "))
+    } else {
+      setOriginsText("*")
+    }
+  }, [activeWidget?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const patchDraft = (patch: Partial<BuilderDraftState>) => {
     setDraft((prev) => ({ ...prev, ...patch }))
@@ -211,13 +253,14 @@ export function ChatAgent() {
         system_prompt: draft.systemPrompt.trim(),
       },
       model: {
-        provider: "bedrock",
+        provider: "openrouter",
         model_id: draft.modelId,
         temperature: draft.temperature,
         max_tokens: draft.maxTokens,
       },
       knowledge: {
         kb_ids: draft.selectedKbs,
+        document_ids: draft.selectedDocs ?? [],
         top_k: draft.topK,
         min_score: draft.minScore,
       },
@@ -296,12 +339,12 @@ export function ChatAgent() {
         identity: { name: newName.trim() },
         instructions: { first_message: tpl.greeting, system_prompt: tpl.prompt },
         model: {
-          provider: "bedrock",
-          model_id: "anthropic.claude-3-5-sonnet",
+          provider: "openrouter",
+          model_id: "platform-default",
           temperature: 0.3,
           max_tokens: 1024,
         },
-        knowledge: { kb_ids: kbs[0] ? [kbs[0].id] : [], top_k: 4, min_score: 0.65 },
+        knowledge: { kb_ids: kbs[0] ? [kbs[0].id] : [], top_k: 4, min_score: 0.25 },
         tools: { tool_ids: [...tpl.tools] },
         guardrails: {
           pii_redaction: true,
@@ -312,7 +355,7 @@ export function ChatAgent() {
         voice: {},
         escalation: {
           enabled: true,
-          confidence_threshold: 0.7,
+          confidence_threshold: 0.6,
           keywords: ["refund", "manager", "urgent"],
         },
       })
@@ -331,44 +374,42 @@ export function ChatAgent() {
     const trimmed = textToSend.trim()
     if (!trimmed || sending || !activeAgent) return
 
+    const history = messages
+      .filter((m) => m.id !== "welcome" && !m.error)
+      .slice(-10)
+      .map((m) => ({ role: m.role, content: m.text }))
+
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text: trimmed }])
     setInput("")
     setSending(true)
 
     try {
-      let currentSession = session
-      if (!currentSession) {
-        let widget = widgets.find((w) => w.agent_id === activeAgent.id) ?? widgets[0]
-        if (!widget) {
-          widget = await createWidget({
-            agent_id: activeAgent.id,
-            name: `${activeAgent.name} Widget`,
-            greeting: draft.greeting || "Hi! How can I help?",
-          })
-        }
-        currentSession = await createWidgetSession({ public_key: widget.public_key })
-        setSession(currentSession)
-      }
+      const res = await testChatAgent(activeAgent.id, {
+        query: trimmed,
+        history,
+        override_config: buildConfig(),
+      })
 
-      const res = await sendPublicMessage(currentSession.session_token, { content: trimmed })
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: res.assistant_message?.id ?? `a-${Date.now()}`,
-          role: "assistant",
-          text:
-            res.assistant_message?.content ??
-            "I've routed this request to a specialist for you.",
-        },
-      ])
-    } catch {
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: "assistant",
-          text: "Preview reply: I checked your connected knowledge base and tools to answer that.",
+          text: res.answer,
+          citations: res.citations,
+          tools: res.tool_calls.map((t) => t.name),
+          handoff: res.handoff,
+          blocked: res.blocked,
+        },
+      ])
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: "assistant",
+          text: errorMessage(err),
+          error: true,
         },
       ])
     } finally {
@@ -377,7 +418,6 @@ export function ChatAgent() {
   }
 
   const resetChat = () => {
-    setSession(null)
     setMessages([
       {
         id: "welcome",
@@ -386,6 +426,55 @@ export function ChatAgent() {
       },
     ])
   }
+
+  const ensureAndSaveWidget = async () => {
+    if (!activeAgent) return
+    setSavingWidget(true)
+    const origins = originsText
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean)
+    try {
+      if (!activeWidget) {
+        await createWidget({
+          agent_id: activeAgent.id,
+          name: `${draft.name || activeAgent.name} Widget`,
+          allowed_origins: origins.length ? origins : ["*"],
+          greeting: draft.greeting || "Hi! How can I help?",
+        })
+      } else {
+        await updateWidget(activeWidget.id, {
+          allowed_origins: origins.length ? origins : ["*"],
+          greeting: draft.greeting || "Hi! How can I help?",
+        })
+      }
+      data.reload()
+    } catch (err) {
+      setBannerMsg({ type: "err", text: errorMessage(err) })
+    } finally {
+      setSavingWidget(false)
+    }
+  }
+
+  const handleRotateWidgetKey = async () => {
+    if (!activeWidget) return
+    setSavingWidget(true)
+    try {
+      await rotateWidgetKey(activeWidget.id)
+      data.reload()
+    } catch (err) {
+      setBannerMsg({ type: "err", text: errorMessage(err) })
+    } finally {
+      setSavingWidget(false)
+    }
+  }
+
+  const apiBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ||
+    (typeof window !== "undefined" ? window.location.origin : "")
+  const embedSnippet = activeWidget
+    ? `<script src="${apiBase}/v1/public/widget.js" data-key="${activeWidget.public_key}" async></script>`
+    : ""
 
   const suggestedList = draft.suggestionsText
     .split(",")
@@ -520,6 +609,14 @@ export function ChatAgent() {
             <>
               <button
                 type="button"
+                onClick={() => setWidgetOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3.5 text-[13px] font-medium text-[#334155] transition-colors hover:bg-[#f8fafc]"
+              >
+                <Code2 className="size-3.5 text-[#475569]" />
+                Embed Widget
+              </button>
+              <button
+                type="button"
                 onClick={() => setPanelTab(panelTab === "test" ? null : "test")}
                 className={cn(
                   "inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-[13px] font-medium transition-colors",
@@ -574,6 +671,7 @@ export function ChatAgent() {
             agentName={draft.name}
             modelId={draft.modelId}
             kbCount={draft.selectedKbs.length}
+            docCount={(draft.selectedDocs ?? []).length}
             toolIds={draft.toolIds}
             piiRedaction={draft.piiRedaction}
             blockedTopicsCount={draft.blockedTopics.length}
@@ -632,6 +730,8 @@ export function ChatAgent() {
                     selectedNode={selectedNode ?? "agent"}
                     draft={draft}
                     kbs={kbs}
+                    documents={kbDocuments}
+                    onRefreshKnowledge={data.reload}
                     onChange={patchDraft}
                     onOpenAddTool={() => setAddToolOpen(true)}
                   />
@@ -641,7 +741,7 @@ export function ChatAgent() {
                   <div className="flex items-center justify-between border-b border-[#f1f5f9] px-4 py-2.5">
                     <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#475569]">
                       <span className="size-2 rounded-full bg-[#10b981]" />
-                      Live Chat Sandbox
+                      Draft LangGraph Sandbox
                     </span>
                     <button
                       type="button"
@@ -661,13 +761,45 @@ export function ChatAgent() {
                       >
                         <div
                           className={cn(
-                            "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed",
+                            "max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed",
                             m.role === "user"
                               ? "bg-[#2563eb] text-white"
-                              : "bg-[#f1f5f9] text-[#0f172a]",
+                              : m.error
+                                ? "border border-[#fecaca] bg-[#fef2f2] text-[#b91c1c]"
+                                : "bg-[#f1f5f9] text-[#0f172a]",
                           )}
                         >
-                          {m.text}
+                          <p className="whitespace-pre-wrap">{m.text}</p>
+                          {(m.tools?.length || m.citations?.length || m.handoff || m.blocked) && (
+                            <div className="mt-2 flex flex-wrap gap-1 border-t border-black/10 pt-1.5">
+                              {m.handoff && (
+                                <span className="rounded-full bg-[#fef3c7] px-2 py-0.5 text-[10.5px] font-medium text-[#92400e]">
+                                  Human Handoff
+                                </span>
+                              )}
+                              {m.blocked && (
+                                <span className="rounded-full bg-[#fee2e2] px-2 py-0.5 text-[10.5px] font-medium text-[#b91c1c]">
+                                  Guardrail Blocked
+                                </span>
+                              )}
+                              {m.tools?.map((tool) => (
+                                <span
+                                  key={tool}
+                                  className="rounded-full bg-[#ffedd5] px-2 py-0.5 font-mono text-[10px] text-[#c2410c]"
+                                >
+                                  tool:{tool}
+                                </span>
+                              ))}
+                              {m.citations?.slice(0, 2).map((cit, idx) => (
+                                <span
+                                  key={idx}
+                                  className="rounded-full bg-[#dbeafe] px-2 py-0.5 text-[10px] font-medium text-[#1d4ed8]"
+                                >
+                                  {cit.title || `Source ${idx + 1}`}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -749,6 +881,90 @@ export function ChatAgent() {
         selectedToolIds={draft.toolIds}
         onToggleTool={toggleTool}
       />
+
+      <Dialog open={widgetOpen} onOpenChange={setWidgetOpen}>
+        <DialogContent
+          title="Embed Website Chat Widget"
+          description="Install the live widget on any customer-facing website. Serves the latest published agent version."
+          className="max-w-lg"
+        >
+          <div className="space-y-4">
+            {activeAgent && !activeAgent.published_version && (
+              <div className="rounded-lg border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-[12px] text-[#92400e]">
+                Publish this agent first before live website visitors can start a widget session.
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1.5 block text-[12px] font-medium text-[#475569]">
+                Allowed Origins (comma-separated, or * for any)
+              </label>
+              <input
+                value={originsText}
+                onChange={(e) => setOriginsText(e.target.value)}
+                placeholder="https://yoursite.com, http://localhost:5173"
+                className="h-9.5 w-full rounded-lg border border-[#e2e8f0] px-3 text-[13px] text-[#0f172a] outline-none focus:border-[#2563eb]"
+              />
+            </div>
+
+            {activeWidget ? (
+              <>
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label className="text-[12px] font-medium text-[#475569]">
+                      Embed Script Snippet
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(embedSnippet)
+                        setCopiedSnippet(true)
+                        setTimeout(() => setCopiedSnippet(false), 1800)
+                      }}
+                      className="inline-flex items-center gap-1 text-[12px] font-medium text-[#2563eb] hover:underline"
+                    >
+                      <Copy className="size-3.5" />
+                      {copiedSnippet ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                  <pre className="overflow-x-auto rounded-lg border border-[#e2e8f0] bg-[#f8fafc] p-3 font-mono text-[11.5px] text-[#0f172a]">
+                    {embedSnippet}
+                  </pre>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={savingWidget}
+                    onClick={() => void handleRotateWidgetKey()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 text-[12.5px] font-medium text-[#334155] hover:bg-[#f8fafc] disabled:opacity-50"
+                  >
+                    <KeyRound className="size-3.5" />
+                    Rotate Key
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingWidget}
+                    onClick={() => void ensureAndSaveWidget()}
+                    className="inline-flex h-9 items-center rounded-lg bg-[#2563eb] px-4 text-[12.5px] font-medium text-white hover:bg-[#1d4ed8] disabled:opacity-50"
+                  >
+                    {savingWidget ? "Saving..." : "Save Widget Settings"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={savingWidget}
+                onClick={() => void ensureAndSaveWidget()}
+                className="h-10 w-full rounded-lg bg-[#2563eb] text-[13px] font-medium text-white hover:bg-[#1d4ed8] disabled:opacity-50"
+              >
+                {savingWidget ? "Creating Widget..." : "Generate Embed Widget"}
+              </button>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

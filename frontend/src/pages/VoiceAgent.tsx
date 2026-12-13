@@ -28,12 +28,13 @@ import {
   createAgent,
   createTestVoiceSession,
   listAgents,
+  listDocuments,
   listKnowledgeBases,
   publishAgent,
   toggleAgent,
   updateAgentConfig,
 } from "@/lib/support-api"
-import type { Agent, AgentConfig, VoiceSession } from "@/lib/support-types"
+import type { Agent, AgentConfig, KnowledgeDocument, VoiceSession } from "@/lib/support-types"
 import { cn } from "@/lib/utils"
 
 /* -------------------------------- templates -------------------------------- */
@@ -80,6 +81,7 @@ const emptyDraft: BuilderDraftState = {
   recordingEnabled: true,
   transferNumber: "+1-800-555-0199",
   selectedKbs: [],
+  selectedDocs: [],
   topK: 4,
   minScore: 0.65,
   toolIds: [],
@@ -96,14 +98,19 @@ const emptyDraft: BuilderDraftState = {
 export function VoiceAgent() {
   const data = useSupportData("voice-agent-builder", async (signal) => {
     const [agents, kbs] = await Promise.all([listAgents(signal), listKnowledgeBases(signal)])
+    const docsByKb = await Promise.all(
+      kbs.map((kb) => listDocuments(kb.id, signal).catch(() => [] as KnowledgeDocument[])),
+    )
     return {
       agents: agents.filter((a) => a.type === "voice"),
       kbs,
+      documents: docsByKb.flat(),
     }
   })
 
   const voiceAgents = data.data?.agents ?? []
   const kbs = data.data?.kbs ?? []
+  const kbDocuments = data.data?.documents ?? []
 
   const [selectedId, setSelectedId] = useState<string>("")
   const activeAgent: Agent | undefined =
@@ -150,6 +157,7 @@ export function VoiceAgent() {
       recordingEnabled: cfg.voice?.recording?.enabled ?? true,
       transferNumber: cfg.voice?.transfer?.phone_number ?? "",
       selectedKbs: cfg.knowledge?.kb_ids ?? [],
+      selectedDocs: cfg.knowledge?.document_ids ?? [],
       topK: cfg.knowledge?.top_k ?? 4,
       minScore: cfg.knowledge?.min_score ?? 0.65,
       toolIds: cfg.tools?.tool_ids ?? [],
@@ -208,6 +216,7 @@ export function VoiceAgent() {
       },
       knowledge: {
         kb_ids: draft.selectedKbs,
+        document_ids: draft.selectedDocs ?? [],
         top_k: draft.topK,
         min_score: draft.minScore,
       },
@@ -586,6 +595,8 @@ export function VoiceAgent() {
                     selectedNode={selectedNode ?? "agent"}
                     draft={draft}
                     kbs={kbs}
+                    documents={kbDocuments}
+                    onRefreshKnowledge={data.reload}
                     onChange={patchDraft}
                     onOpenAddTool={() => setAddToolOpen(true)}
                   />

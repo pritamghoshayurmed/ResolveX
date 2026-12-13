@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react"
-import { Check, Database, Plus, Trash2, X } from "lucide-react"
+import { Check, Database, FileText, Plus, RefreshCw, Trash2, X } from "lucide-react"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { Switch } from "@/components/ui/switch"
-import type { KnowledgeBase } from "@/lib/support-types"
+import type { KnowledgeBase, KnowledgeDocument } from "@/lib/support-types"
 import { cn } from "@/lib/utils"
 import { ENTERPRISE_TOOLS } from "./AgentCanvas"
 import type { CanvasNodeKey } from "./WorkflowCanvas"
@@ -38,6 +38,7 @@ export interface BuilderDraftState {
   transferNumber: string
   // Knowledge
   selectedKbs: string[]
+  selectedDocs?: string[]
   topK: number
   minScore: number
   // Tools
@@ -57,6 +58,8 @@ interface NodeInspectorProps {
   selectedNode: CanvasNodeKey
   draft: BuilderDraftState
   kbs: KnowledgeBase[]
+  documents?: KnowledgeDocument[]
+  onRefreshKnowledge?: () => void
   onChange: (patch: Partial<BuilderDraftState>) => void
   onOpenAddTool: () => void
 }
@@ -66,6 +69,8 @@ export function NodeInspector({
   selectedNode,
   draft,
   kbs,
+  documents = [],
+  onRefreshKnowledge,
   onChange,
   onOpenAddTool,
 }: NodeInspectorProps) {
@@ -86,11 +91,67 @@ export function NodeInspector({
     onChange({ blockedTopics: draft.blockedTopics.filter((t) => t !== topic) })
   }
 
+  const selectedDocs = draft.selectedDocs ?? []
+
   const toggleKb = (kbId: string) => {
-    const next = draft.selectedKbs.includes(kbId)
+    const kbDocIds = new Set(documents.filter((d) => d.kb_id === kbId).map((d) => d.id))
+    const nextKbs = draft.selectedKbs.includes(kbId)
       ? draft.selectedKbs.filter((id) => id !== kbId)
       : [...draft.selectedKbs, kbId]
-    onChange({ selectedKbs: next })
+    const nextDocs = selectedDocs.filter((id) => !kbDocIds.has(id))
+    onChange({ selectedKbs: nextKbs, selectedDocs: nextDocs })
+  }
+
+  const toggleDoc = (kbId: string, docId: string) => {
+    const indexedIds = documents
+      .filter((d) => d.kb_id === kbId && d.status === "indexed")
+      .map((d) => d.id)
+    const kbSelected = draft.selectedKbs.includes(kbId)
+    const explicitForKb = selectedDocs.filter((id) => indexedIds.includes(id))
+    const otherDocs = selectedDocs.filter((id) => !indexedIds.includes(id))
+
+    if (!kbSelected) {
+      onChange({
+        selectedKbs: [...draft.selectedKbs, kbId],
+        selectedDocs: indexedIds.length <= 1 ? otherDocs : [...otherDocs, docId],
+      })
+      return
+    }
+
+    if (explicitForKb.length === 0) {
+      // Currently in "all indexed docs" mode; narrow to everything except docId
+      const remaining = indexedIds.filter((id) => id !== docId)
+      if (remaining.length === 0) {
+        onChange({
+          selectedKbs: draft.selectedKbs.filter((id) => id !== kbId),
+          selectedDocs: otherDocs,
+        })
+      } else {
+        onChange({
+          selectedDocs: [...otherDocs, ...remaining],
+        })
+      }
+      return
+    }
+
+    const nextForKb = explicitForKb.includes(docId)
+      ? explicitForKb.filter((id) => id !== docId)
+      : [...explicitForKb, docId]
+
+    if (nextForKb.length === 0) {
+      onChange({
+        selectedKbs: draft.selectedKbs.filter((id) => id !== kbId),
+        selectedDocs: otherDocs,
+      })
+    } else if (nextForKb.length >= indexedIds.length) {
+      onChange({
+        selectedDocs: otherDocs,
+      })
+    } else {
+      onChange({
+        selectedDocs: [...otherDocs, ...nextForKb],
+      })
+    }
   }
 
   const removeTool = (toolId: string) => {
@@ -246,18 +307,22 @@ export function NodeInspector({
 
           <div>
             <label className="mb-1.5 block text-[12px] font-medium text-[#475569]">
-              Model
+              Model (OpenRouter)
             </label>
             <select
               value={draft.modelId}
               onChange={(e) => onChange({ modelId: e.target.value })}
               className="h-9.5 w-full rounded-lg border border-[#e2e8f0] bg-white px-3 text-[13px] text-[#0f172a] outline-none focus:border-[#2563eb]"
             >
-              <option value="anthropic.claude-3-5-sonnet">
+              <option value="platform-default">Platform Default (Configured in .env)</option>
+              <option value="anthropic/claude-3.5-sonnet">
                 Claude 3.5 Sonnet (Best reasoning)
               </option>
-              <option value="anthropic.claude-3-5-haiku">
-                Claude 3.5 Haiku (Lowest latency)
+              <option value="openai/gpt-4o-mini">
+                GPT-4o Mini (Fast &amp; cost-efficient)
+              </option>
+              <option value="google/gemini-2.5-flash">
+                Gemini 2.5 Flash (Low latency)
               </option>
             </select>
           </div>
@@ -333,41 +398,164 @@ export function NodeInspector({
 
       {selectedNode === "knowledge" && (
         <>
-          <SectionTitle
-            title="Knowledge & Retrieval"
-            subtitle="Select knowledge collections and tune semantic match thresholds."
-          />
+          <div className="flex items-start justify-between gap-2">
+            <SectionTitle
+              title="Knowledge & Retrieval"
+              subtitle="Select knowledge bases and indexed documents created in Knowledge Base."
+            />
+            {onRefreshKnowledge && (
+              <button
+                type="button"
+                onClick={onRefreshKnowledge}
+                title="Refresh knowledge bases"
+                aria-label="Refresh knowledge bases"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#e2e8f0] bg-white px-2.5 text-[11.5px] font-medium text-[#475569] hover:bg-[#f8fafc] hover:text-[#0f172a]"
+              >
+                <RefreshCw className="size-3.5" />
+                Refresh
+              </button>
+            )}
+          </div>
 
-          <div className="space-y-2">
+          <div className="space-y-3">
             {kbs.length > 0 ? (
               kbs.map((kb) => {
-                const selected = draft.selectedKbs.includes(kb.id)
+                const kbSelected = draft.selectedKbs.includes(kb.id)
+                const kbDocs = documents.filter((d) => d.kb_id === kb.id)
+                const indexedDocs = kbDocs.filter((d) => d.status === "indexed")
+                const explicitForKb = selectedDocs.filter((id) =>
+                  indexedDocs.some((d) => d.id === id),
+                )
+                const totalChunks = indexedDocs.reduce((sum, d) => sum + (d.chunk_count || 0), 0)
+
                 return (
-                  <button
+                  <div
                     key={kb.id}
-                    type="button"
-                    onClick={() => toggleKb(kb.id)}
-                    aria-pressed={selected}
                     className={cn(
-                      "flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition-colors",
-                      selected
-                        ? "border-[#2563eb] bg-[#eff6ff]"
-                        : "border-[#e2e8f0] bg-white hover:bg-[#f8fafc]",
+                      "overflow-hidden rounded-xl border transition-colors",
+                      kbSelected
+                        ? "border-[#93c5fd] bg-[#f8fbff]"
+                        : "border-[#e2e8f0] bg-white",
                     )}
                   >
-                    <div className="flex items-center gap-2.5">
-                      <Database
-                        className={cn("size-4", selected ? "text-[#2563eb]" : "text-[#64748b]")}
-                      />
-                      <span className="text-[13px] font-medium text-[#0f172a]">{kb.name}</span>
-                    </div>
-                    {selected && <Check className="size-4 text-[#2563eb]" />}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleKb(kb.id)}
+                      aria-pressed={kbSelected}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors",
+                        kbSelected ? "bg-[#eff6ff]" : "hover:bg-[#f8fafc]",
+                      )}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <Database
+                          className={cn(
+                            "size-4 shrink-0",
+                            kbSelected ? "text-[#2563eb]" : "text-[#64748b]",
+                          )}
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-semibold text-[#0f172a]">
+                            {kb.name}
+                          </p>
+                          <p className="text-[11px] text-[#64748b]">
+                            {indexedDocs.length > 0
+                              ? `${indexedDocs.length} indexed ${indexedDocs.length === 1 ? "doc" : "docs"} · ${totalChunks} chunks`
+                              : kbDocs.length > 0
+                                ? `${kbDocs.length} ${kbDocs.length === 1 ? "doc" : "docs"} (indexing / not ready)`
+                                : "No documents uploaded yet"}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {kbSelected && (
+                          <span className="rounded-full bg-[#dbeafe] px-2 py-0.5 text-[10.5px] font-medium text-[#1d4ed8]">
+                            {explicitForKb.length > 0
+                              ? `${explicitForKb.length}/${indexedDocs.length}`
+                              : "All"}
+                          </span>
+                        )}
+                        <span
+                          className={cn(
+                            "flex size-5 items-center justify-center rounded border",
+                            kbSelected
+                              ? "border-[#2563eb] bg-[#2563eb] text-white"
+                              : "border-[#cbd5e1] bg-white text-transparent",
+                          )}
+                        >
+                          <Check className="size-3" />
+                        </span>
+                      </div>
+                    </button>
+
+                    {kbDocs.length > 0 && (
+                      <div className="divide-y divide-[#f1f5f9] border-t border-[#e2e8f0] bg-white px-2 py-1">
+                        {kbDocs.map((doc) => {
+                          const isIndexed = doc.status === "indexed"
+                          const docChecked =
+                            isIndexed &&
+                            kbSelected &&
+                            (explicitForKb.length === 0 || explicitForKb.includes(doc.id))
+                          return (
+                            <button
+                              key={doc.id}
+                              type="button"
+                              disabled={!isIndexed}
+                              onClick={() => toggleDoc(kb.id, doc.id)}
+                              aria-pressed={docChecked}
+                              className={cn(
+                                "flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors",
+                                isIndexed
+                                  ? "hover:bg-[#f8fafc]"
+                                  : "cursor-not-allowed opacity-60",
+                              )}
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <FileText
+                                  className={cn(
+                                    "size-3.5 shrink-0",
+                                    docChecked ? "text-[#2563eb]" : "text-[#94a3b8]",
+                                  )}
+                                />
+                                <div className="min-w-0">
+                                  <p className="truncate text-[12px] font-medium text-[#1e293b]">
+                                    {doc.title}
+                                  </p>
+                                  <p className="text-[10.5px] text-[#64748b]">
+                                    {doc.source_type.toUpperCase()} ·{" "}
+                                    {isIndexed
+                                      ? `${doc.chunk_count} chunks`
+                                      : doc.status}
+                                  </p>
+                                </div>
+                              </div>
+                              {isIndexed ? (
+                                <span
+                                  className={cn(
+                                    "flex size-4 shrink-0 items-center justify-center rounded border",
+                                    docChecked
+                                      ? "border-[#2563eb] bg-[#2563eb] text-white"
+                                      : "border-[#cbd5e1] bg-white text-transparent",
+                                  )}
+                                >
+                                  <Check className="size-2.5" />
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-[#fef3c7] px-1.5 py-0.5 text-[10px] font-medium text-[#b45309]">
+                                  {doc.status}
+                                </span>
+                              )}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
                 )
               })
             ) : (
               <p className="rounded-lg border border-dashed border-[#cbd5e1] p-4 text-center text-[12.5px] text-[#94a3b8]">
-                No knowledge bases found. Add documents in the Knowledge Base page.
+                No knowledge bases found. Create &amp; index documents in the Knowledge Base page first.
               </p>
             )}
           </div>
@@ -393,7 +581,7 @@ export function NodeInspector({
               </label>
               <input
                 type="range"
-                min={0.5}
+                min={0.1}
                 max={0.9}
                 step={0.05}
                 value={draft.minScore}

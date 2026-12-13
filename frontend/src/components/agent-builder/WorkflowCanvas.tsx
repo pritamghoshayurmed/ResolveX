@@ -53,6 +53,7 @@ interface WorkflowCanvasProps {
   voiceLabel?: string
   languageLabel?: string
   kbCount: number
+  docCount?: number
   toolIds: string[]
   piiRedaction: boolean
   blockedTopicsCount: number
@@ -89,6 +90,7 @@ export function WorkflowCanvas({
   voiceLabel,
   languageLabel,
   kbCount,
+  docCount = 0,
   toolIds,
   piiRedaction,
   blockedTopicsCount,
@@ -232,7 +234,18 @@ export function WorkflowCanvas({
     resetView()
   }
 
-  const modelShort = modelId.includes("sonnet") ? "Claude 3.5 Sonnet" : "Claude 3.5 Haiku"
+  const modelShort =
+    modelId === "platform-default"
+      ? "OpenRouter Default"
+      : modelId.includes("sonnet")
+        ? "Claude 3.5 Sonnet"
+        : modelId.includes("gpt-4o")
+          ? "GPT-4o Mini"
+          : modelId.includes("gemini")
+            ? "Gemini 2.5 Flash"
+            : modelId.includes("haiku")
+              ? "Claude 3.5 Haiku"
+              : modelId || "OpenRouter"
 
   const nodes: CanvasNodeDef[] = useMemo(() => {
     const base: CanvasNodeDef[] = [
@@ -277,9 +290,11 @@ export function WorkflowCanvas({
         badgeTone: kbCount > 0 ? "blue" : "neutral",
         title: "Knowledge Base",
         subtitle:
-          kbCount > 0
-            ? `${kbCount} ${kbCount === 1 ? "collection" : "collections"} attached`
-            : "Click to link docs",
+          docCount > 0
+            ? `${docCount} ${docCount === 1 ? "doc" : "docs"} · ${kbCount} ${kbCount === 1 ? "collection" : "collections"}`
+            : kbCount > 0
+              ? `${kbCount} ${kbCount === 1 ? "collection" : "collections"} attached`
+              : "Click to link docs",
       },
       {
         key: "guardrails",
@@ -348,6 +363,7 @@ export function WorkflowCanvas({
     modelShort,
     voiceLabel,
     kbCount,
+    docCount,
     piiRedaction,
     blockedTopicsCount,
     escalationEnabled,
